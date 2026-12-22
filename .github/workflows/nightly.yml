@@ -45,10 +45,14 @@ jobs:
       - name: Smoke HTTP end-to-end
         run: |
           mkdir -p "$RUNNER_TEMP/mail"
+          # Bind the volume at /mail (not /data): mounting it at /data with the
+          # caddy image makes Docker copy caddy's root-owned /data into a fresh
+          # volume, changing /data/mail ownership so the non-root API can no
+          # longer write outgoing mail.
           docker run -d --name keepsafe-mail-sync \
-            -v keepsafe_mail-data:/data:ro \
+            -v keepsafe_mail-data:/mail:ro \
             -v "$RUNNER_TEMP/mail:/out" \
-            caddy:2-alpine sh -c 'while true; do cp /data/*.eml /out/ 2>/dev/null || true; sleep 0.5; done'
+            alpine:3.22 sh -c 'while true; do cp /mail/*.eml /out/ 2>/dev/null || true; sleep 0.5; done'
           BASE_URL=http://localhost:8088 ORIGIN=http://localhost:8088 MAIL_DIR="$RUNNER_TEMP/mail" \
             node scripts/smoke.mjs
       - name: Latihan restore (PostgreSQL + volume storage)

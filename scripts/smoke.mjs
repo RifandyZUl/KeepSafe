@@ -331,14 +331,16 @@ let docId = null;
 // ------------------------------------------------------------------- reminders
 {
   let reminders = null;
+  let reminderItems = [];
   for (let i = 0; i < 20; i += 1) {
     await sleep(500);
     const res = await call('GET', '/api/v1/reminders?filter=all', { cookie });
     reminders = await res.json();
-    if (reminders.items.some((r) => r.status === 'delivered')) break;
+    reminderItems = Array.isArray(reminders?.items) ? reminders.items : [];
+    if (reminderItems.some((r) => r.status === 'delivered')) break;
   }
-  const delivered = reminders.items.find((r) => r.status === 'delivered');
-  check('worker delivered the 7-day reminder', Boolean(delivered) && delivered.offset_days === 7, JSON.stringify(reminders.items.map((r) => [r.offset_days, r.status])));
+  const delivered = reminderItems.find((r) => r.status === 'delivered');
+  check('worker delivered the 7-day reminder', Boolean(delivered) && delivered.offset_days === 7, JSON.stringify(reminderItems.map((r) => [r.offset_days, r.status])));
   check('reminder inbox reports unread count', reminders.unread_count === 1, String(reminders.unread_count));
 
   await page('/app/reminders', ['Laptop kerja 14 inci', 'Belum dibaca', 'Tandai sudah dibaca', 'dalam <strong class="font-numeric">7 hari</strong>']);
@@ -416,7 +418,8 @@ let docId = null;
 // -------------------------------------------------------- security settings + password change
 {
   const sessions = await (await call('GET', '/api/v1/auth/sessions', { cookie })).json();
-  check('one active session listed before change?', sessions.items.length >= 1, String(sessions.items.length));
+  const sessionItems = Array.isArray(sessions?.items) ? sessions.items : [];
+  check('one active session listed before change?', sessionItems.length >= 1, String(sessionItems.length));
 
   const wrong = await call('POST', '/api/v1/auth/password/change', { cookie, json: { current_password: 'salah', new_password: 'kata sandi baru yang panjang sekali 99' } });
   check('password change with wrong current password rejected', [400, 401, 403, 422].includes(wrong.status), String(wrong.status));
