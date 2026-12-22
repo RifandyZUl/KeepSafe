@@ -1,0 +1,56 @@
+//! Shared service context assembled once at process startup.
+
+use std::sync::Arc;
+
+use sqlx::PgPool;
+
+use crate::error::AppError;
+use crate::ports::{Mailer, MalwareScanner, ObjectStorage, PasswordHasher, RateLimiter};
+
+/// Application-facing subset of runtime settings.
+#[derive(Debug, Clone)]
+pub struct AppConfig {
+    pub public_base_url: String,
+    pub cookie_secure: bool,
+    pub session_idle_minutes: i64,
+    pub session_absolute_hours: i64,
+    pub upload_max_bytes: u64,
+    pub storage_quota_bytes: u64,
+    pub export_ttl_hours: i64,
+    pub max_login_attempts_per_email: u32,
+    pub max_login_attempts_per_ip: u32,
+    /// Retention windows enforced by the worker's cleanup job.
+    pub audit_retention_days: i64,
+    pub export_metadata_retention_days: i64,
+    pub deletion_request_retention_days: i64,
+}
+
+/// Dependency container passed to every use case.
+#[derive(Clone)]
+pub struct Services {
+    pub pool: PgPool,
+    pub storage: Arc<dyn ObjectStorage>,
+    pub scanner: Arc<dyn MalwareScanner>,
+    pub mailer: Arc<dyn Mailer>,
+    pub hasher: Arc<dyn PasswordHasher>,
+    pub rate_limiter: Arc<dyn RateLimiter>,
+    pub config: Arc<AppConfig>,
+}
+
+impl Services {
+    pub fn link(&self, path: &str) -> String {
+        let base = self.config.public_base_url.trim_end_matches('/');
+        let path = path.trim_start_matches('/');
+        format!("{base}/{path}")
+    }
+
+    /// Enforce a named rate limit, mapping a denial to the public 429 error.
+    pub async fn enforce_rate_limit(&self, scope: &str, key: &str) -> Result<(), AppError> {
+        let decision = self.rate_limiter.check(scope, key).await;
+        if decision.allowed {
+            Ok(())
+        } else {
+            Err(AppError::too_many(decision.retry_after_secs))
+        }
+    }
+}

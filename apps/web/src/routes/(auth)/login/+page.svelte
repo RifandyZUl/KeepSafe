@@ -1,0 +1,110 @@
+<script lang="ts">
+  import Icon from '$lib/components/Icon.svelte';
+  import { enhance } from '$app/forms';
+  import type { ActionData, PageData } from './$types';
+
+  let { data, form }: { data: PageData; form: ActionData } = $props();
+  let submitting = $state(false);
+
+  const deleted = $derived(data.deleted);
+  const message = $derived(form && 'message' in form ? form.message : '');
+  const code = $derived(form && 'code' in form ? form.code : '');
+  const fields = $derived(form && 'fields' in form ? (form.fields as Record<string, string>) : {});
+  const emailValue = $derived(form && 'email' in form && form.email ? form.email : '');
+  const nextValue = $derived(form && 'next' in form && form.next ? form.next : data.next);
+</script>
+
+<svelte:head>
+  <title>Masuk — KeepSafe</title>
+  <meta name="robots" content="noindex, nofollow" />
+</svelte:head>
+
+<div class="card p-6 sm:p-8">
+  <p class="eyebrow">Selamat datang kembali</p>
+  <h1 class="mt-2 text-3xl">Masuk ke arsip Anda</h1>
+  <p class="mt-2 text-sm text-ink-soft">Gunakan email dan kata sandi yang Anda daftarkan.</p>
+
+  {#if deleted}
+    <div class="alert alert-success mt-5" role="status">
+      Akun Anda telah dihapus dan seluruh sesi telah diakhiri. Terima kasih telah menggunakan KeepSafe.
+    </div>
+  {/if}
+
+  {#if message}
+    <div class="alert alert-error mt-5" role="alert">
+      {message}
+      {#if code === 'email_not_verified'}
+        <span class="mt-1 block">
+          Belum menerima tautan verifikasi? Daftar ulang dengan email dan kata sandi yang sama untuk
+          mendapatkan tautan baru di <a class="font-semibold underline" href="/register">halaman pendaftaran</a>.
+        </span>
+      {/if}
+      {#if code === 'rate_limited'}
+        <span class="mt-1 block">Tunggu beberapa saat sebelum mencoba lagi.</span>
+      {/if}
+    </div>
+  {/if}
+
+  <form
+    method="POST"
+    class="mt-6 grid gap-4"
+    novalidate
+    use:enhance={() => {
+      submitting = true;
+      return async ({ update }) => {
+        await update({ reset: false });
+        submitting = false;
+      };
+    }}
+  >
+    <input type="hidden" name="next" value={nextValue} />
+    <div>
+      <label class="label" for="email">Email</label>
+      <input
+        class="input"
+        id="email"
+        name="email"
+        type="email"
+        autocomplete="email"
+        inputmode="email"
+        required
+        value={emailValue}
+        aria-invalid={fields.email ? 'true' : undefined}
+        aria-describedby={fields.email ? 'email-error' : undefined}
+      />
+      {#if fields.email}
+        <p class="field-error" id="email-error">{fields.email}</p>
+      {/if}
+    </div>
+    <div>
+      <div class="flex items-baseline justify-between gap-2">
+        <label class="label" for="password">Kata sandi</label>
+        <a class="text-sm link" href="/forgot-password">Lupa kata sandi?</a>
+      </div>
+      <input
+        class="input"
+        id="password"
+        name="password"
+        type="password"
+        autocomplete="current-password"
+        required
+        aria-invalid={fields.password ? 'true' : undefined}
+        aria-describedby={fields.password ? 'password-error' : undefined}
+      />
+      {#if fields.password}
+        <p class="field-error" id="password-error">{fields.password}</p>
+      {/if}
+    </div>
+    <button class="btn btn-primary mt-1 w-full" type="submit" disabled={submitting}>
+      {#if submitting}
+        <Icon name="loader" size={17} class="animate-spin" /> Memeriksa…
+      {:else}
+        Masuk <Icon name="arrow-right" size={17} />
+      {/if}
+    </button>
+  </form>
+
+  <p class="mt-6 text-center text-sm text-ink-soft">
+    Belum punya akun? <a class="link font-semibold" href="/register">Daftar sekarang</a>
+  </p>
+</div>

@@ -1,0 +1,788 @@
+//! Identity, session, and credential-recovery use cases.
+
+use chrono::{Duration, NaiveDate, Utc};
+use keepsafe_domain::user::{
+    DEFAULT_TIMEZONE, normalize_email, validate_email, validate_password, validate_timezone,
+};
+use sqlx::{PgPool, Postgres, Transaction};
+use uuid::Uuid;
+
+use crate::audit;
+use crate::context::Services;
+use crate::dto::{
+    ChangePasswordInput, ForgotPasswordInput, LoginInput, LoginOutcome, RegisterInput,
+    ResetPasswordInput, RevokeSessionsInput, SessionView, UserView, VerifyEmailInput,
+};
+use crate::error::AppError;
+use crate::util::{generate_token, sha256_bytes};
+
+const VERIFY_TOKEN_TTL_HOURS: i64 = 24;
+const RESET_TOKEN_TTL_MINUTES: i64 = 30;
+
+/// Authenticated request context derived from a server-side session.
+#[derive(Debug, Clone)]
+pub struct AuthContext {
+    pub user_id: Uuid,
+    pub session_id: Uuid,
+    pub email: String,
+    pub timezone: String,
+    pub expires_at: chrono::DateTime<Utc>,
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct UserRow {
+    id: Uuid,
+    email: String,
+    password_hash: String,
+    email_verified_at: Option<chrono::DateTime<Utc>>,
+    timezone: String,
+    last_login_at: Option<chrono::DateTime<Utc>>,
+    created_at: chrono::DateTime<Utc>,
+}
+
+impl UserRow {
+    fn into_view(self) -> UserView {
+        UserView {
+            id: self.id,
+            email: self.email,
+            timezone: self.timezone,
+            email_verified_at: self.email_verified_at,
+            last_login_at: self.last_login_at,
+            created_at: self.created_at,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RevocationResult {
+    Specific { revoked_current: bool },
+    All,
+}
+
+/// Evaluate today's calendar date in an IANA time zone using PostgreSQL's
+/// timezone database, avoiding a second timezone crate in the API binary.
+pub async fn today_in_timezone(pool: &PgPool, timezone: &str) -> Result<NaiveDate, AppError> {
+    let today: NaiveDate = sqlx::query_scalar("SELECT (now() AT TIME ZONE $1)::date")
+        .bind(timezone)
+        .fetch_one(pool)
+        .await?;
+    Ok(today)
+}
+
+async fn insert_token_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    user_id: Uuid,
+    purpose: &str,
+    ttl: Duration,
+) -> Result<String, AppError> {
+    let (raw, hash) = generate_token();
+    sqlx::query(
+        "INSERT INTO auth_tokens (user_id, purpose, token_hash, expires_at) VALUES ($1, $2, $3, $4)",
+    )
+    .bind(user_id)
+    .bind(purpose)
+    .bind(hash)
+    .bind(Utc::now() + ttl)
+    .execute(&mut **tx)
+    .await?;
+    Ok(raw)
+}
+
+async fn send_mail(services: &Services, to: &str, subject: &str, body: &str, purpose: &str) {
+    if let Err(_error) = services.mailer.send(to, subject, body).await {
+        // Deliberately omit error details and recipient from the log line.
+        tracing::error!(purpose, "transactional email delivery failed");
+    }
+}
+
+/// Register a new account.
+///
+/// The public response is always generic. Existing verified emails are not
+/// re-registered and no email is sent to them. Unverified accounts receive a
+/// fresh one-time token. Email delivery is best-effort after commit; a failure
+/// is logged for operators and can be retried by registering again.
+pub async fn register(
+    services: &Services,
+    input: RegisterInput,
+    client_ip: &str,
+    request_id: &str,
+) -> Result<(), AppError> {
+    let email = normalize_email(&input.email);
+    let timezone = input
+        .timezone
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(DEFAULT_TIMEZONE)
+        .to_string();
+
+    let mut issues = Vec::new();
+    if let Err(issue) = validate_email(&email) {
+        issues.push(issue);
+    }
+    if let Err(issue) = validate_password(&input.password) {
+        issues.push(issue);
+    }
+    if let Err(issue) = validate_timezone(&timezone) {
+        issues.push(issue);
+    }
+    if !issues.is_empty() {
+        return Err(AppError::validation(issues));
+    }
+
+    services
+        .enforce_rate_limit("register:ip", client_ip)
+        .await?;
+    services
+        .enforce_rate_limit("register:email", &email)
+        .await?;
+
+    let existing: Option<(Uuid, Option<chrono::DateTime<Utc>>)> =
+        sqlx::query_as("SELECT id, email_verified_at FROM users WHERE email = $1")
+            .bind(&email)
+            .fetch_optional(&services.pool)
+            .await?;
+
+    let (user_id, token_raw, is_new) = match existing {
+        Some((_user_id, Some(_))) => {
+            // Verified account: return the same generic response. Never send a
+            // verification link to an already-verified address.
+            return Ok(());
+        }
+        Some((user_id, None)) => {
+            let mut tx = services.pool.begin().await?;
+            sqlx::query(
+                "UPDATE auth_tokens SET used_at = now() \
+                 WHERE user_id = $1 AND purpose = 'email_verify' AND used_at IS NULL",
+            )
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await?;
+            let raw = insert_token_tx(
+                &mut tx,
+                user_id,
+                "email_verify",
+                Duration::hours(VERIFY_TOKEN_TTL_HOURS),
+            )
+            .await?;
+            tx.commit().await?;
+            (user_id, raw, false)
+        }
+        None => {
+            let password_hash = services
+                .hasher
+                .hash(input.password)
+                .await
+                .map_err(|error| AppError::internal("password hash", error))?;
+            let mut tx = services.pool.begin().await?;
+            let user_id: Uuid = sqlx::query_scalar(
+                "INSERT INTO users (email, password_hash, timezone) VALUES ($1, $2, $3) RETURNING id",
+            )
+            .bind(&email)
+            .bind(&password_hash)
+            .bind(&timezone)
+            .fetch_one(&mut *tx)
+            .await?;
+            let raw = insert_token_tx(
+                &mut tx,
+                user_id,
+                "email_verify",
+                Duration::hours(VERIFY_TOKEN_TTL_HOURS),
+            )
+            .await?;
+            tx.commit().await?;
+            (user_id, raw, true)
+        }
+    };
+
+    if is_new {
+        audit::record(
+            &services.pool,
+            Some(user_id),
+            "auth.register_requested",
+            Some("user"),
+            Some(user_id),
+            Some(request_id),
+            "success",
+        )
+        .await;
+    }
+
+    let link = services.link(&format!("/verify-email?token={token_raw}"));
+    let body = format!(
+        "Halo,\n\nBuka tautan berikut untuk memverifikasi email Anda di KeepSafe:\n{link}\n\n\
+         Tautan ini berlaku 24 jam dan hanya dapat digunakan satu kali.\n\
+         Jika Anda tidak membuat akun, abaikan email ini.\n"
+    );
+    send_mail(
+        services,
+        &email,
+        "Verifikasi email KeepSafe",
+        &body,
+        "email_verify",
+    )
+    .await;
+    Ok(())
+}
+
+/// Consume a one-time email verification token.
+pub async fn verify_email(
+    services: &Services,
+    input: VerifyEmailInput,
+    request_id: &str,
+) -> Result<(), AppError> {
+    let token = input.token.trim();
+    if token.is_empty() || token.len() > 256 {
+        return Err(AppError::invalid_token());
+    }
+    let hash = sha256_bytes(token.as_bytes());
+    let mut tx = services.pool.begin().await?;
+    let user_id: Option<Uuid> = sqlx::query_scalar(
+        "UPDATE auth_tokens SET used_at = now() \
+         WHERE token_hash = $1 AND purpose = 'email_verify' AND used_at IS NULL AND expires_at > now() \
+         RETURNING user_id",
+    )
+    .bind(&hash)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(user_id) = user_id else {
+        return Err(AppError::invalid_token());
+    };
+    let updated = sqlx::query(
+        "UPDATE users SET email_verified_at = COALESCE(email_verified_at, now()), updated_at = now() \
+         WHERE id = $1 AND deleted_at IS NULL",
+    )
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await?;
+    if updated.rows_affected() == 0 {
+        return Err(AppError::invalid_token());
+    }
+    tx.commit().await?;
+
+    audit::record(
+        &services.pool,
+        Some(user_id),
+        "auth.email_verified",
+        Some("user"),
+        Some(user_id),
+        Some(request_id),
+        "success",
+    )
+    .await;
+    Ok(())
+}
+
+/// Authenticate with email and password and create an opaque server-side session.
+pub async fn login(
+    services: &Services,
+    input: LoginInput,
+    client_ip: &str,
+    request_id: &str,
+) -> Result<LoginOutcome, AppError> {
+    services.enforce_rate_limit("login:ip", client_ip).await?;
+    let email = normalize_email(&input.email);
+    if validate_email(&email).is_err() {
+        // Equalize work with the "unknown account" path below.
+        let _ = services.hasher.hash(input.password).await;
+        return Err(AppError::invalid_credentials());
+    }
+    services.enforce_rate_limit("login:email", &email).await?;
+
+    let user: Option<UserRow> = sqlx::query_as(
+        "SELECT id, email, password_hash, email_verified_at, timezone, last_login_at, created_at \
+         FROM users WHERE email = $1 AND deleted_at IS NULL",
+    )
+    .bind(&email)
+    .fetch_optional(&services.pool)
+    .await?;
+
+    let Some(user) = user else {
+        // Unknown account: perform comparable hashing work, then fail generically.
+        let _ = services.hasher.hash(input.password).await;
+        audit::record(
+            &services.pool,
+            None,
+            "auth.login",
+            Some("user"),
+            None,
+            Some(request_id),
+            "denied",
+        )
+        .await;
+        return Err(AppError::invalid_credentials());
+    };
+
+    let verified = services
+        .hasher
+        .verify(input.password, user.password_hash.clone())
+        .await
+        .map_err(|error| AppError::internal("password verify", error))?;
+    if !verified {
+        audit::record(
+            &services.pool,
+            Some(user.id),
+            "auth.login",
+            Some("user"),
+            Some(user.id),
+            Some(request_id),
+            "denied",
+        )
+        .await;
+        return Err(AppError::invalid_credentials());
+    }
+    if user.email_verified_at.is_none() {
+        return Err(AppError::new(
+            crate::error::ErrorKind::Forbidden,
+            "email_not_verified",
+            "Verifikasi email Anda terlebih dahulu sebelum masuk.",
+        ));
+    }
+
+    let (session_token, token_hash) = generate_token();
+    let now = Utc::now();
+    let expires_at = now + Duration::hours(services.config.session_absolute_hours);
+    let mut tx = services.pool.begin().await?;
+    sqlx::query(
+        "INSERT INTO sessions (user_id, token_hash, created_at, last_seen_at, expires_at) \
+         VALUES ($1, $2, $3, $3, $4)",
+    )
+    .bind(user.id)
+    .bind(&token_hash)
+    .bind(now)
+    .bind(expires_at)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("UPDATE users SET last_login_at = $2, updated_at = $2 WHERE id = $1")
+        .bind(user.id)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+
+    audit::record(
+        &services.pool,
+        Some(user.id),
+        "auth.login",
+        Some("user"),
+        Some(user.id),
+        Some(request_id),
+        "success",
+    )
+    .await;
+
+    let mut view = user.into_view();
+    view.last_login_at = Some(now);
+    Ok(LoginOutcome {
+        user: view,
+        session_token,
+        expires_at,
+    })
+}
+
+/// Resolve a raw cookie token to a live session, updating `last_seen_at` lazily.
+pub async fn authenticate_session(services: &Services, raw_token: &str) -> Option<AuthContext> {
+    if raw_token.is_empty() || raw_token.len() > 256 {
+        return None;
+    }
+    let hash = sha256_bytes(raw_token.as_bytes());
+    let row: (Uuid, Uuid, String, String, chrono::DateTime<Utc>) = sqlx::query_as(
+        "SELECT s.id, u.id, u.email, u.timezone, s.expires_at \
+         FROM sessions s JOIN users u ON u.id = s.user_id \
+         WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now() \
+           AND s.last_seen_at + make_interval(mins => $2::int) > now() \
+           AND u.deleted_at IS NULL",
+    )
+    .bind(&hash)
+    .bind(services.config.session_idle_minutes as i32)
+    .fetch_optional(&services.pool)
+    .await
+    .ok()??;
+
+    let (session_id, user_id, email, timezone, expires_at) = row;
+    // Throttle writes: at most once per minute per session.
+    let _ = sqlx::query(
+        "UPDATE sessions SET last_seen_at = now() \
+         WHERE id = $1 AND last_seen_at < now() - interval '60 seconds'",
+    )
+    .bind(session_id)
+    .execute(&services.pool)
+    .await;
+
+    Some(AuthContext {
+        user_id,
+        session_id,
+        email,
+        timezone,
+        expires_at,
+    })
+}
+
+/// Revoke the session identified by a raw cookie token. Idempotent.
+pub async fn logout(services: &Services, raw_token: Option<&str>) -> Result<(), AppError> {
+    let Some(raw_token) = raw_token.filter(|token| !token.is_empty() && token.len() <= 256) else {
+        return Ok(());
+    };
+    let hash = sha256_bytes(raw_token.as_bytes());
+    sqlx::query(
+        "UPDATE sessions SET revoked_at = now() WHERE token_hash = $1 AND revoked_at IS NULL",
+    )
+    .bind(&hash)
+    .execute(&services.pool)
+    .await?;
+    Ok(())
+}
+
+pub async fn me(services: &Services, auth: &AuthContext) -> Result<UserView, AppError> {
+    let user: Option<UserRow> = sqlx::query_as(
+        "SELECT id, email, password_hash, email_verified_at, timezone, last_login_at, created_at \
+         FROM users WHERE id = $1 AND deleted_at IS NULL",
+    )
+    .bind(auth.user_id)
+    .fetch_optional(&services.pool)
+    .await?;
+    user.map(UserRow::into_view)
+        .ok_or_else(AppError::unauthorized)
+}
+
+/// Request a password reset. Always returns `Ok(())` for valid requests so the
+/// endpoint cannot be used to enumerate accounts.
+pub async fn forgot_password(
+    services: &Services,
+    input: ForgotPasswordInput,
+    client_ip: &str,
+    request_id: &str,
+) -> Result<(), AppError> {
+    services.enforce_rate_limit("forgot:ip", client_ip).await?;
+    let email = normalize_email(&input.email);
+    if validate_email(&email).is_err() {
+        return Ok(());
+    }
+    services.enforce_rate_limit("forgot:email", &email).await?;
+
+    let user: Option<(Uuid,)> = sqlx::query_as(
+        "SELECT id FROM users WHERE email = $1 AND email_verified_at IS NOT NULL AND deleted_at IS NULL",
+    )
+    .bind(&email)
+    .fetch_optional(&services.pool)
+    .await?;
+    let Some((user_id,)) = user else {
+        return Ok(());
+    };
+
+    let mut tx = services.pool.begin().await?;
+    sqlx::query(
+        "UPDATE auth_tokens SET used_at = now() \
+         WHERE user_id = $1 AND purpose = 'password_reset' AND used_at IS NULL",
+    )
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await?;
+    let raw = insert_token_tx(
+        &mut tx,
+        user_id,
+        "password_reset",
+        Duration::minutes(RESET_TOKEN_TTL_MINUTES),
+    )
+    .await?;
+    tx.commit().await?;
+
+    audit::record(
+        &services.pool,
+        Some(user_id),
+        "auth.password_reset_requested",
+        Some("user"),
+        Some(user_id),
+        Some(request_id),
+        "success",
+    )
+    .await;
+
+    let link = services.link(&format!("/reset-password?token={raw}"));
+    let body = format!(
+        "Halo,\n\nKami menerima permintaan untuk mengatur ulang kata sandi KeepSafe Anda.\n\
+         Buka tautan berikut:\n{link}\n\n\
+         Tautan berlaku 30 menit dan hanya dapat digunakan satu kali. Semua sesi aktif akan diakhiri.\n\
+         Jika Anda tidak meminta ini, abaikan email ini; kata sandi Anda tidak berubah.\n"
+    );
+    send_mail(
+        services,
+        &email,
+        "Atur ulang kata sandi KeepSafe",
+        &body,
+        "password_reset",
+    )
+    .await;
+    Ok(())
+}
+
+/// Consume a reset token, set a new password, and revoke every existing session.
+pub async fn reset_password(
+    services: &Services,
+    input: ResetPasswordInput,
+    request_id: &str,
+) -> Result<(), AppError> {
+    validate_password(&input.new_password).map_err(|issue| AppError::validation(vec![issue]))?;
+    let token = input.token.trim();
+    if token.is_empty() || token.len() > 256 {
+        return Err(AppError::invalid_token());
+    }
+    let hash = sha256_bytes(token.as_bytes());
+    let new_hash = services
+        .hasher
+        .hash(input.new_password)
+        .await
+        .map_err(|error| AppError::internal("password hash", error))?;
+
+    let mut tx = services.pool.begin().await?;
+    let user_id: Option<Uuid> = sqlx::query_scalar(
+        "UPDATE auth_tokens SET used_at = now() \
+         WHERE token_hash = $1 AND purpose = 'password_reset' AND used_at IS NULL AND expires_at > now() \
+         RETURNING user_id",
+    )
+    .bind(&hash)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(user_id) = user_id else {
+        return Err(AppError::invalid_token());
+    };
+    let updated = sqlx::query(
+        "UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1 AND deleted_at IS NULL",
+    )
+    .bind(user_id)
+    .bind(&new_hash)
+    .execute(&mut *tx)
+    .await?;
+    if updated.rows_affected() == 0 {
+        return Err(AppError::invalid_token());
+    }
+    sqlx::query("UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL")
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "UPDATE auth_tokens SET used_at = now() \
+         WHERE user_id = $1 AND purpose = 'password_reset' AND used_at IS NULL",
+    )
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    audit::record(
+        &services.pool,
+        Some(user_id),
+        "auth.password_reset",
+        Some("user"),
+        Some(user_id),
+        Some(request_id),
+        "success",
+    )
+    .await;
+    Ok(())
+}
+
+/// Change password after verifying the current one; revoke all other sessions.
+pub async fn change_password(
+    services: &Services,
+    auth: &AuthContext,
+    input: ChangePasswordInput,
+    request_id: &str,
+) -> Result<(), AppError> {
+    services
+        .enforce_rate_limit("change_password:user", &auth.user_id.to_string())
+        .await?;
+    validate_password(&input.new_password).map_err(|issue| AppError::validation(vec![issue]))?;
+
+    let current_hash: Option<String> =
+        sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1 AND deleted_at IS NULL")
+            .bind(auth.user_id)
+            .fetch_optional(&services.pool)
+            .await?;
+    let Some(current_hash) = current_hash else {
+        return Err(AppError::unauthorized());
+    };
+    let verified = services
+        .hasher
+        .verify(input.current_password, current_hash.clone())
+        .await
+        .map_err(|error| AppError::internal("password verify", error))?;
+    if !verified {
+        return Err(AppError::validation_one(
+            "current_password",
+            "Kata sandi saat ini tidak sesuai.",
+        ));
+    }
+    let same = services
+        .hasher
+        .verify(input.new_password.clone(), current_hash)
+        .await
+        .map_err(|error| AppError::internal("password verify", error))?;
+    if same {
+        return Err(AppError::validation_one(
+            "new_password",
+            "Kata sandi baru harus berbeda dari kata sandi saat ini.",
+        ));
+    }
+
+    let new_hash = services
+        .hasher
+        .hash(input.new_password)
+        .await
+        .map_err(|error| AppError::internal("password hash", error))?;
+    let mut tx = services.pool.begin().await?;
+    sqlx::query("UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1")
+        .bind(auth.user_id)
+        .bind(&new_hash)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "UPDATE sessions SET revoked_at = now() \
+         WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL",
+    )
+    .bind(auth.user_id)
+    .bind(auth.session_id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    audit::record(
+        &services.pool,
+        Some(auth.user_id),
+        "auth.password_changed",
+        Some("user"),
+        Some(auth.user_id),
+        Some(request_id),
+        "success",
+    )
+    .await;
+    Ok(())
+}
+
+type SessionRow = (
+    Uuid,
+    chrono::DateTime<Utc>,
+    chrono::DateTime<Utc>,
+    chrono::DateTime<Utc>,
+);
+
+/// List live sessions (not revoked, not expired, not idle) for the current user.
+pub async fn list_sessions(
+    services: &Services,
+    auth: &AuthContext,
+) -> Result<Vec<SessionView>, AppError> {
+    let rows: Vec<SessionRow> = sqlx::query_as(
+        "SELECT id, created_at, last_seen_at, expires_at FROM sessions \
+             WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now() \
+               AND last_seen_at + make_interval(mins => $2::int) > now() \
+             ORDER BY last_seen_at DESC",
+    )
+    .bind(auth.user_id)
+    .bind(services.config.session_idle_minutes as i32)
+    .fetch_all(&services.pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, created_at, last_seen_at, expires_at)| SessionView {
+            id,
+            created_at,
+            last_seen_at,
+            expires_at,
+            current: id == auth.session_id,
+        })
+        .collect())
+}
+
+/// Revoke one owned session or all sessions of the current user.
+pub async fn revoke_sessions(
+    services: &Services,
+    auth: &AuthContext,
+    input: RevokeSessionsInput,
+    request_id: &str,
+) -> Result<RevocationResult, AppError> {
+    if input.all == Some(true) {
+        sqlx::query(
+            "UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL",
+        )
+        .bind(auth.user_id)
+        .execute(&services.pool)
+        .await?;
+        audit::record(
+            &services.pool,
+            Some(auth.user_id),
+            "auth.sessions_revoked_all",
+            Some("user"),
+            Some(auth.user_id),
+            Some(request_id),
+            "success",
+        )
+        .await;
+        return Ok(RevocationResult::All);
+    }
+
+    let Some(session_id) = input.session_id else {
+        return Err(AppError::validation_one(
+            "session_id",
+            "Sertakan session_id atau all=true.",
+        ));
+    };
+    // Owner-scoped update: another user's session ID affects zero rows and is
+    // reported as a generic 404, never as a distinguishable permission error.
+    let result = sqlx::query(
+        "UPDATE sessions SET revoked_at = now() \
+         WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL",
+    )
+    .bind(session_id)
+    .bind(auth.user_id)
+    .execute(&services.pool)
+    .await?;
+    if result.rows_affected() == 0 {
+        return Err(AppError::not_found());
+    }
+    audit::record(
+        &services.pool,
+        Some(auth.user_id),
+        "auth.session_revoked",
+        Some("session"),
+        Some(session_id),
+        Some(request_id),
+        "success",
+    )
+    .await;
+    Ok(RevocationResult::Specific {
+        revoked_current: session_id == auth.session_id,
+    })
+}
+
+/// Re-authenticate the current user for sensitive operations (export, delete).
+pub async fn reauthenticate(
+    services: &Services,
+    auth: &AuthContext,
+    password: String,
+    scope: &str,
+) -> Result<(), AppError> {
+    services
+        .enforce_rate_limit(scope, &auth.user_id.to_string())
+        .await?;
+    let hash: Option<String> =
+        sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1 AND deleted_at IS NULL")
+            .bind(auth.user_id)
+            .fetch_optional(&services.pool)
+            .await?;
+    let Some(hash) = hash else {
+        return Err(AppError::unauthorized());
+    };
+    let verified = services
+        .hasher
+        .verify(password, hash)
+        .await
+        .map_err(|error| AppError::internal("password verify", error))?;
+    if verified {
+        Ok(())
+    } else {
+        Err(AppError::validation_one(
+            "password",
+            "Kata sandi tidak sesuai.",
+        ))
+    }
+}

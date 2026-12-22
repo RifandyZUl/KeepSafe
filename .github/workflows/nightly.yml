@@ -1,0 +1,72 @@
+name: Nightly — compose smoke, restore drill, E2E
+
+# Dijalankan malam hari atau manual. Build image Rust dari nol memakan puluhan
+# menit; workflow ini sengaja tidak memblokir setiap push.
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compose:
+    name: Compose — smoke, restore drill, Playwright
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      # Nama volume menjadi keepsafe_mail-data / keepsafe_storage-data agar
+      # sama dengan yang dirujuk scripts (lihat compose.yaml).
+      COMPOSE_PROJECT_NAME: keepsafe
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Build dan jalankan stack
+        run: docker compose up -d --build
+      - name: Tunggu kesiapan
+        run: |
+          for i in $(seq 1 120); do
+            if curl -fsS http://localhost:8088/api/v1/health/ready; then exit 0; fi
+            sleep 5
+          done
+          docker compose ps
+          docker compose logs --tail=150 api worker
+          exit 1
+      - name: Smoke HTTP end-to-end
+        run: |
+          mkdir -p "$RUNNER_TEMP/mail"
+          docker run -d --name keepsafe-mail-sync \
+            -v keepsafe_mail-data:/data:ro \
+            -v "$RUNNER_TEMP/mail:/out" \
+            caddy:2-alpine sh -c 'while true; do cp /data/*.eml /out/ 2>/dev/null || true; sleep 0.5; done'
+          BASE_URL=http://localhost:8088 ORIGIN=http://localhost:8088 MAIL_DIR="$RUNNER_TEMP/mail" \
+            node scripts/smoke.mjs
+      - name: Latihan restore (PostgreSQL + volume storage)
+        run: node scripts/restore-drill.mjs
+      - name: Dependensi E2E
+        working-directory: apps/web
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+      - name: Playwright E2E
+        working-directory: apps/web
+        env:
+          E2E_BASE_URL: http://localhost:8088
+          E2E_CHANNEL: chromium
+        run: npx playwright test
+      - name: Log stack bila gagal
+        if: failure()
+        run: docker compose logs --tail=200 api worker caddy
+      - name: Hentikan stack
+        if: always()
+        run: docker compose down -v

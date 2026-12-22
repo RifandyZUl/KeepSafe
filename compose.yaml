@@ -1,0 +1,152 @@
+# KeepSafe — local single-host stack for evaluation and self-hosting.
+#
+#   docker compose up --build
+#   open http://localhost:8088
+#
+# This file is a development / single-node reference. It uses the built-in
+# ClamAV scanner and local-disk storage; production requires private S3-compatible
+# storage, managed PostgreSQL, Resend, and HTTPS — see docs/deployment.md and
+# infra/deploy/compose.prod.yaml.
+#
+# First start: ClamAV downloads its signature database, which can take a few
+# minutes. Uploads stay in `scanning` until the worker can scan them.
+
+name: keepsafe
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: keepsafe
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-keepsafe}
+      POSTGRES_DB: keepsafe
+    volumes:
+      # PostgreSQL 18+ images keep PGDATA in /var/lib/postgresql/18/docker and
+      # expect the volume at /var/lib/postgresql. Mounting .../data directly
+      # makes the entrypoint refuse to start ("unused mount/volume").
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keepsafe -d keepsafe"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  clamav:
+    image: clamav/clamav:stable
+    restart: unless-stopped
+    volumes:
+      - clamdb:/var/lib/clamav
+
+  api:
+    build:
+      context: .
+      dockerfile: infra/docker/api.Dockerfile
+    restart: unless-stopped
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      DATABASE_URL: postgres://keepsafe:${POSTGRES_PASSWORD:-keepsafe}@postgres:5432/keepsafe
+      BIND_ADDR: 0.0.0.0:8080
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8088}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      COOKIE_NAME: ${COOKIE_NAME:-keepsafe_session}
+      SESSION_IDLE_MINUTES: ${SESSION_IDLE_MINUTES:-30}
+      SESSION_ABSOLUTE_HOURS: ${SESSION_ABSOLUTE_HOURS:-24}
+      UPLOAD_MAX_BYTES: ${UPLOAD_MAX_BYTES:-15728640}
+      STORAGE_QUOTA_BYTES: ${STORAGE_QUOTA_BYTES:-1073741824}
+      EXPORT_TTL_HOURS: ${EXPORT_TTL_HOURS:-1}
+      MAX_LOGIN_ATTEMPTS_PER_EMAIL: ${MAX_LOGIN_ATTEMPTS_PER_EMAIL:-10}
+      MAX_LOGIN_ATTEMPTS_PER_IP: ${MAX_LOGIN_ATTEMPTS_PER_IP:-30}
+      RUN_MIGRATIONS: "true"
+      STORAGE_DRIVER: local
+      STORAGE_LOCAL_PATH: /data/storage
+      SCANNER_MODE: clamav
+      CLAMAV_ADDR: clamav:3310
+      MAIL_DRIVER: file
+      MAIL_FILE_DIR: /data/mail
+      # Shared PostgreSQL-backed rate limiter (also exercises the production
+      # code path locally). Use "memory" only for single-process development.
+      RATE_LIMIT_DRIVER: ${RATE_LIMIT_DRIVER:-postgres}
+      DB_MAX_CONNECTIONS: ${DB_MAX_CONNECTIONS:-10}
+      # Exactly one trusted proxy (Caddy) sits in front of the API in this stack.
+      TRUST_PROXY_HOPS: "1"
+    volumes:
+      - storage-data:/data/storage
+      - mail-data:/data/mail
+    depends_on:
+      postgres:
+        condition: service_healthy
+      clamav:
+        condition: service_started
+
+  worker:
+    build:
+      context: .
+      dockerfile: infra/docker/worker.Dockerfile
+    restart: unless-stopped
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      DATABASE_URL: postgres://keepsafe:${POSTGRES_PASSWORD:-keepsafe}@postgres:5432/keepsafe
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8088}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      COOKIE_NAME: ${COOKIE_NAME:-keepsafe_session}
+      UPLOAD_MAX_BYTES: ${UPLOAD_MAX_BYTES:-15728640}
+      STORAGE_QUOTA_BYTES: ${STORAGE_QUOTA_BYTES:-1073741824}
+      EXPORT_TTL_HOURS: ${EXPORT_TTL_HOURS:-1}
+      RUN_MIGRATIONS: "false"
+      STORAGE_DRIVER: local
+      STORAGE_LOCAL_PATH: /data/storage
+      SCANNER_MODE: clamav
+      CLAMAV_ADDR: clamav:3310
+      MAIL_DRIVER: file
+      MAIL_FILE_DIR: /data/mail
+      RATE_LIMIT_DRIVER: ${RATE_LIMIT_DRIVER:-postgres}
+      AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS:-90}
+      EXPORT_METADATA_RETENTION_DAYS: ${EXPORT_METADATA_RETENTION_DAYS:-90}
+      DELETION_REQUEST_RETENTION_DAYS: ${DELETION_REQUEST_RETENTION_DAYS:-365}
+      WORKER_POLL_SECONDS: ${WORKER_POLL_SECONDS:-2}
+      WORKER_RECONCILE_EVERY: ${WORKER_RECONCILE_EVERY:-15}
+    volumes:
+      - storage-data:/data/storage
+      - mail-data:/data/mail
+    depends_on:
+      postgres:
+        condition: service_healthy
+      clamav:
+        condition: service_started
+
+  web:
+    build:
+      context: .
+      dockerfile: infra/docker/web.Dockerfile
+    restart: unless-stopped
+    environment:
+      # adapter-node requires ORIGIN to match the public origin for form actions.
+      ORIGIN: ${PUBLIC_BASE_URL:-http://localhost:8088}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8088}
+      API_INTERNAL_URL: http://api:8080/api/v1
+      HOST: 0.0.0.0
+      PORT: "3000"
+    depends_on:
+      - api
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "${KEEPSAFE_PORT:-8088}:80"
+    environment:
+      SITE_ADDRESS: ":80"
+      API_UPSTREAM: api:8080
+      WEB_UPSTREAM: web:3000
+    volumes:
+      - ./infra/deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      - api
+      - web
+
+volumes:
+  pgdata:
+  clamdb:
+  storage-data:
+  mail-data:

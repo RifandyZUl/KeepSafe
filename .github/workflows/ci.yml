@@ -1,0 +1,254 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Semua action pihak ketiga dipin ke commit SHA (PRD §12.1). Komentar di
+# sebelahnya mencatat tag asal; perbarui SHA dan komentar bersamaan.
+#
+# Catatan operasional:
+# - gitleaks-action membutuhkan `GITLEAKS_LICENSE` untuk repositori organisasi
+#   (gratis untuk repositori publik/personal).
+# - Job `containers` membangun image produksi memakai cache BuildKit GHA lalu
+#   memindainya dengan Trivy (gagal pada CRITICAL/HIGH yang punya perbaikan)
+#   dan mengunggah SBOM CycloneDX sebagai artefak.
+# - Job `contract` memeriksa agar docs/openapi.yaml dan router Axum tidak
+#   melenceng (scripts/check-openapi.mjs).
+# - Smoke compose penuh (Postgres + ClamAV + worker), latihan restore, dan
+#   E2E Playwright dijalankan oleh .github/workflows/nightly.yml; lihat juga
+#   docs/test-plan.md dan scripts/smoke.mjs.
+# - SAST (CodeQL untuk frontend) ada di .github/workflows/codeql.yml.
+
+jobs:
+  secret-scan:
+    name: Rahasia — gitleaks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
+
+  rust:
+    name: Rust — fmt, clippy, test
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: keepsafe
+          POSTGRES_PASSWORD: keepsafe
+          POSTGRES_DB: keepsafe
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U keepsafe -d keepsafe"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgres://keepsafe:keepsafe@127.0.0.1:5432/keepsafe
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # branch stable (2026-12-21)
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Clippy (warnings = errors)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Tests (unit + integrasi API dengan PostgreSQL)
+        run: cargo test --workspace
+
+  dependencies:
+    name: Dependensi — cargo audit + npm audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: cargo audit (RustSec)
+        uses: rustsec/audit-check@69366f33c96575abad1ee0dba8212993eecbe998 # v2.0.0
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: npm audit (dependensi runtime, blocking)
+        working-directory: apps/web
+        run: |
+          npm ci --no-audit --no-fund
+          npm audit --omit=dev --audit-level=high
+      - name: npm audit (semua dependensi, informatif)
+        working-directory: apps/web
+        # SvelteKit 2.x masih ditandai advisory yang hanya diperbaiki di
+        # SvelteKit 3 (Vite 8 + TypeScript 6). Lihat docs/release-gates.md.
+        continue-on-error: true
+        run: npm audit --audit-level=high
+
+  web:
+    name: Web — check, unit test, build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Install
+        run: npm ci --no-audit --no-fund
+      - name: Svelte + TypeScript check
+        run: npm run check
+      - name: Unit tests
+        run: npm test
+      - name: Production build
+        run: npm run build
+
+  containers:
+    name: Image — build, Trivy, SBOM
+    runs-on: ubuntu-latest
+    needs: [rust, web]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build api
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: infra/docker/api.Dockerfile
+          load: true
+          tags: keepsafe-api:ci
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
+      - name: Build worker
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: infra/docker/worker.Dockerfile
+          load: true
+          tags: keepsafe-worker:ci
+          cache-from: type=gha,scope=worker
+          cache-to: type=gha,mode=max,scope=worker
+      - name: Build web
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: infra/docker/web.Dockerfile
+          load: true
+          tags: keepsafe-web:ci
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+      - name: Trivy vulnerability scan (api)
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
+        with:
+          scan-type: image
+          image-ref: keepsafe-api:ci
+          scanners: vuln
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+      - name: Trivy vulnerability scan (worker)
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
+        with:
+          scan-type: image
+          image-ref: keepsafe-worker:ci
+          scanners: vuln
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+      - name: Trivy vulnerability scan (web)
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
+        with:
+          scan-type: image
+          image-ref: keepsafe-web:ci
+          scanners: vuln
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+      - name: SBOM CycloneDX (api)
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
+        with:
+          scan-type: image
+          image-ref: keepsafe-api:ci
+          scanners: vuln
+          format: cyclonedx
+          output: sbom-api.cdx.json
+          exit-code: "0"
+      - name: SBOM CycloneDX (worker)
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
+        with:
+          scan-type: image
+          image-ref: keepsafe-worker:ci
+          scanners: vuln
+          format: cyclonedx
+          output: sbom-worker.cdx.json
+          exit-code: "0"
+      - name: SBOM CycloneDX (web)
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
+        with:
+          scan-type: image
+          image-ref: keepsafe-web:ci
+          scanners: vuln
+          format: cyclonedx
+          output: sbom-web.cdx.json
+          exit-code: "0"
+      - name: Unggah SBOM
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sbom-cyclonedx
+          path: sbom-*.cdx.json
+          if-no-files-found: error
+          retention-days: 30
+
+  contract:
+    name: Kontrak — OpenAPI vs router
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26
+      - name: Path dan metode OpenAPI harus sama dengan router Axum
+        run: node scripts/check-openapi.mjs
+
+  compose-config:
+    name: Compose — validasi konfigurasi
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Validasi compose.yaml lokal
+        run: docker compose -f compose.yaml config --quiet
+      - name: Validasi compose.prod.yaml (nilai dummy)
+        env:
+          PUBLIC_HOST: keepsafe.example
+          DATABASE_URL: postgres://user:pass@db.example:5432/keepsafe
+          S3_BUCKET: keepsafe-private
+          S3_REGION: ap-southeast-3
+          S3_ACCESS_KEY_ID: dummy
+          S3_SECRET_ACCESS_KEY: dummy
+          CLAMAV_ADDR: clamav:3310
+          RESEND_API_KEY: re_dummy
+          MAIL_FROM: KeepSafe <no-reply@example.com>
+        run: docker compose -f infra/deploy/compose.prod.yaml config --quiet

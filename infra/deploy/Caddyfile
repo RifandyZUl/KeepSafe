@@ -1,0 +1,43 @@
+# KeepSafe reverse proxy (Caddy 2).
+#
+# One public origin serves both the web app and the API:
+#   /api/v1/*  -> API service, path preserved (the API is mounted at /api/v1)
+#   everything -> SvelteKit web service
+#
+# Local / single-host Docker Compose:
+#   SITE_ADDRESS=:80  API_UPSTREAM=api:8080  WEB_UPSTREAM=web:3000
+#
+# Production: point SITE_ADDRESS at your public hostname; Caddy provisions and
+# renews TLS certificates automatically and redirects HTTP to HTTPS. Keep
+# PUBLIC_BASE_URL (API) and ORIGIN (web) equal to https://<that hostname>.
+
+{$SITE_ADDRESS::80} {
+	encode zstd gzip
+
+	header {
+		# Ignored by browsers over plain HTTP; enforced once TLS terminates here.
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		-Server
+	}
+
+	handle /api/v1/* {
+		# Outer ceiling: the API enforces its own 15 MiB upload limit and 1 MiB
+		# JSON limit and returns the standard JSON error envelope.
+		request_body {
+			max_size 16MB
+		}
+		reverse_proxy {$API_UPSTREAM:api:8080}
+	}
+
+	handle {
+		reverse_proxy {$WEB_UPSTREAM:web:3000}
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}

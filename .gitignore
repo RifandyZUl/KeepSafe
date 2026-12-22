@@ -1,0 +1,29 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# Node / SvelteKit
+**/node_modules/
+apps/web/.svelte-kit/
+apps/web/build/
+apps/web/.vercel/
+*.tsbuildinfo
+
+# Playwright E2E
+apps/web/test-results/
+apps/web/playwright-report/
+apps/web/blob-report/
+
+# Local environment and runtime data
+.env
+.env.*
+!.env.example
+var/
+*.log
+
+# Editors / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json

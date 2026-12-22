@@ -1,0 +1,16 @@
+[package]
+name = "keepsafe-worker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+chrono.workspace = true
+dotenvy = "0.15"
+keepsafe-application = { path = "../../crates/application" }
+keepsafe-infra = { path = "../../crates/infra" }
+sqlx.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true

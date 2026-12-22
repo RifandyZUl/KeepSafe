@@ -1,0 +1,125 @@
+# KeepSafe — REFERENCE ONLY production compose skeleton.
+#
+# This file documents the environment a production deployment must provide.
+# It is NOT a hardened, turnkey production deployment and has not been tested
+# against real managed services. Before public beta you must:
+#   - provision managed PostgreSQL with backups + PITR, and a private
+#     S3-compatible bucket with versioning / lifecycle rules;
+#   - create secrets in a secret manager and inject them at runtime (never
+#     commit them to an env file);
+#   - run at least two API instances behind the TLS proxy and replace the
+#     in-memory rate limiter with a shared store (see docs/release-gates.md);
+#   - configure real ClamAV capacity or a scanning service, and a verified
+#     Resend sending domain;
+#   - complete legal review (privacy notice, terms, data processing agreement,
+#     retention and backup policy) and replace placeholder contacts.
+#
+# Run with:
+#   docker compose -f infra/deploy/compose.prod.yaml up -d --build
+# using a private `.env` file or environment injection.
+#
+# Usage of named services here:
+#   edge   : Caddy with automatic TLS for $PUBLIC_HOST
+#   api    : keepsafe-api (APP_ENV=production fails closed on weak config)
+#   worker : keepsafe-worker
+#   web    : keepsafe-web (adapter-node)
+
+name: keepsafe-prod
+
+x-rust-env: &rust-env
+  APP_ENV: production
+  DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL to a managed PostgreSQL URL}
+  PUBLIC_BASE_URL: https://${PUBLIC_HOST:?set PUBLIC_HOST to the public hostname}
+  COOKIE_SECURE: "true"
+  COOKIE_NAME: __Host-keepsafe_session
+  SESSION_IDLE_MINUTES: "30"
+  SESSION_ABSOLUTE_HOURS: "24"
+  UPLOAD_MAX_BYTES: "15728640"
+  STORAGE_QUOTA_BYTES: ${STORAGE_QUOTA_BYTES:-1073741824}
+  EXPORT_TTL_HOURS: "${EXPORT_TTL_HOURS:-1}"
+  MAX_LOGIN_ATTEMPTS_PER_EMAIL: "10"
+  MAX_LOGIN_ATTEMPTS_PER_IP: "30"
+  TRUST_PROXY_HOPS: "1"
+  STORAGE_DRIVER: s3
+  S3_BUCKET: ${S3_BUCKET:?set S3_BUCKET (private bucket)}
+  S3_REGION: ${S3_REGION:?set S3_REGION}
+  S3_ENDPOINT: ${S3_ENDPOINT:-}
+  S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?set S3_ACCESS_KEY_ID}
+  S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?set S3_SECRET_ACCESS_KEY}
+  S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-false}
+  SCANNER_MODE: clamav
+  CLAMAV_ADDR: ${CLAMAV_ADDR:?set CLAMAV_ADDR to the private scanner endpoint}
+  MAIL_DRIVER: resend
+  RESEND_API_KEY: ${RESEND_API_KEY:?set RESEND_API_KEY}
+  MAIL_FROM: ${MAIL_FROM:?set MAIL_FROM to a verified sender}
+  RATE_LIMIT_DRIVER: postgres
+  AUDIT_RETENTION_DAYS: "${AUDIT_RETENTION_DAYS:-90}"
+  EXPORT_METADATA_RETENTION_DAYS: "${EXPORT_METADATA_RETENTION_DAYS:-90}"
+  DELETION_REQUEST_RETENTION_DAYS: "${DELETION_REQUEST_RETENTION_DAYS:-365}"
+  MIGRATIONS_DIR: /app/migrations
+
+services:
+  api:
+    build:
+      context: ../..
+      dockerfile: infra/docker/api.Dockerfile
+    restart: unless-stopped
+    environment:
+      <<: *rust-env
+      BIND_ADDR: 0.0.0.0:8080
+      RUN_MIGRATIONS: "true"
+      DB_MAX_CONNECTIONS: ${DB_MAX_CONNECTIONS:-20}
+    expose:
+      - "8080"
+
+  worker:
+    build:
+      context: ../..
+      dockerfile: infra/docker/worker.Dockerfile
+    restart: unless-stopped
+    environment:
+      <<: *rust-env
+      RUN_MIGRATIONS: "false"
+      WORKER_POLL_SECONDS: "2"
+      WORKER_RECONCILE_EVERY: "15"
+    depends_on:
+      - api
+
+  web:
+    build:
+      context: ../..
+      dockerfile: infra/docker/web.Dockerfile
+    restart: unless-stopped
+    environment:
+      ORIGIN: https://${PUBLIC_HOST}
+      PUBLIC_BASE_URL: https://${PUBLIC_HOST}
+      API_INTERNAL_URL: http://api:8080/api/v1
+      HOST: 0.0.0.0
+      PORT: "3000"
+    expose:
+      - "3000"
+    depends_on:
+      - api
+
+  edge:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SITE_ADDRESS: ${PUBLIC_HOST}
+      API_UPSTREAM: api:8080
+      WEB_UPSTREAM: web:3000
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - api
+      - web
+
+volumes:
+  caddy-data:
+  caddy-config:

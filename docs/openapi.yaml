@@ -1,0 +1,1500 @@
+openapi: 3.1.0
+info:
+  title: KeepSafe API
+  version: 1.0.0
+  summary: Kontrak REST v1 untuk KeepSafe (arsip dokumen & garansi pribadi).
+  description: |
+    API JSON single-origin. Semua endpoint berada di bawah `/api/v1` dan
+    dilayani oleh `keepsafe-api` (Axum). Browser hanya berbicara ke origin
+    publik yang sama melalui reverse proxy; CORS sengaja tidak diaktifkan.
+
+    ## Autentikasi & sesi
+    - Setelah `POST /auth/login` berhasil, server mengirim cookie sesi opaque
+      (`keepsafe_session` di pengembangan; `__Host-keepsafe_session` + `Secure`
+      di produksi) dengan atribut `Path=/; HttpOnly; SameSite=Lax`.
+    - Token sesi mentah **tidak pernah** muncul di badan JSON. Server hanya
+      menyimpan hash SHA-256 token. Sesi kedaluwarsa karena idle
+      (`SESSION_IDLE_MINUTES`, default 30) atau absolut
+      (`SESSION_ABSOLUTE_HOURS`, default 24), dan dapat dicabut.
+    - Endpoint bertanda 🔒 membutuhkan cookie sesi yang valid. Sesi yang tidak
+      ada, kedaluwarsa, atau dicabut selalu menghasilkan `401 unauthorized`
+      yang sama.
+
+    ## CSRF
+    Setiap permintaan tidak aman (`POST`, `PUT`, `PATCH`, `DELETE`) wajib
+    menyertakan header `Origin` yang sama persis dengan `PUBLIC_BASE_URL`
+    (origin `null` ditolak). Bila ada, `Sec-Fetch-Site` harus `same-origin`
+    dan `Sec-Fetch-Mode` harus `same-origin` atau `cors`. Pelanggaran
+    menghasilkan `403 csrf_failed`. Permintaan lintas situs dari browser
+    modern selalu membawa Origin/Fetch Metadata yang salah sehingga ditolak.
+
+    ## Otorisasi
+    Semua sumber daya (barang, dokumen, garansi, pengingat, ekspor, sesi)
+    dicakup ke pemiliknya di setiap kueri. Sumber daya milik akun lain selalu
+    dijawab `404 not_found` — tidak ada perbedaan antara "tidak ada" dan
+    "milik orang lain".
+
+    ## Batas & header umum
+    - Badan JSON maksimal 1 MiB. Unggahan berkas dibaca terpisah dengan batas
+      `UPLOAD_MAX_BYTES` (maksimum 15.728.640 byte = 15 MiB).
+    - Setiap respons membawa `X-Request-Id` dan header keamanan
+      (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+      `Referrer-Policy: no-referrer`, `Cache-Control: private, no-store`,
+      CSP `default-src 'none'`, `Cross-Origin-Opener-Policy: same-origin`,
+      `Cross-Origin-Resource-Policy: same-origin`, dan HSTS saat cookie aman).
+    - `429 rate_limited` menyertakan header `Retry-After` (detik).
+    - Badan permintaan JSON memakai allowlist ketat: field yang tidak dikenal
+      ditolak dengan `422 validation_error`.
+
+    ## Selubung galat
+    Semua galat memiliki bentuk yang sama:
+    ```json
+    {
+      "error": {
+        "code": "validation_error",
+        "message": "Periksa kembali data yang Anda masukkan.",
+        "request_id": "5f0c…",
+        "fields": [{ "field": "email", "message": "Format email tidak valid." }]
+      }
+    }
+    ```
+    `fields` hanya muncul pada galat validasi. Pesan galat internal tidak
+    pernah memuat SQL, kunci objek, token, atau isi berkas.
+
+    ## Tanggal, harga, dan paginasi
+    - Tanggal kalender (`purchased_on`, `start_date`, `end_date`,
+      `scheduled_for`) adalah `DATE` murni `YYYY-MM-DD`, tidak pernah digeser
+      zona waktu. "Hari ini" dihitung di zona waktu akun (IANA, default
+      `Asia/Jakarta`).
+    - `price` adalah string desimal `NUMERIC(15,2)` (mis. `"8450000.00"`) agar
+      tidak kehilangan presisi di JSON.
+    - Endpoint daftar berpaginasi memakai `limit` (1–100, default 20) dan
+      `cursor` opaque dari `next_cursor`. Cursor yang dimodifikasi ditolak
+      `422 validation_error`.
+servers:
+  - url: /api/v1
+    description: Origin publik yang sama (melalui reverse proxy).
+security:
+  - cookieAuth: []
+tags:
+  - name: Health
+  - name: Auth
+  - name: Items
+  - name: Documents
+  - name: Warranties
+  - name: Reminders
+  - name: Dashboard
+  - name: Privacy
+
+paths:
+  /health/live:
+    get:
+      tags: [Health]
+      summary: Liveness probe
+      description: Proses API berjalan. Tidak menyentuh dependensi.
+      security: []
+      responses:
+        "200":
+          description: Proses hidup.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, service]
+                properties:
+                  status: { type: string, const: ok }
+                  service: { type: string, const: keepsafe-api }
+  /health/ready:
+    get:
+      tags: [Health]
+      summary: Readiness probe
+      description: Memeriksa koneksi PostgreSQL dan penyimpanan objek privat.
+      security: []
+      responses:
+        "200":
+          description: Siap melayani.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, service]
+                properties:
+                  status: { type: string, const: ready }
+                  service: { type: string, const: keepsafe-api }
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Daftar akun baru
+      description: |
+        Memvalidasi email, kata sandi (15–256 karakter, tidak ada di blocklist),
+        dan zona waktu IANA. Respons **selalu** `202` dengan pesan generik bila
+        input valid, sehingga tidak dapat dipakai menebak akun terdaftar. Bila
+        email sudah terverifikasi, tidak ada email yang dikirim. Bila belum
+        terverifikasi, token verifikasi baru dikirim (berlaku 24 jam, sekali
+        pakai, hanya hash yang disimpan).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RegisterInput" }
+      responses:
+        "202":
+          description: Permintaan diterima (generik).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MessageResponse" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /auth/verify-email:
+    post:
+      tags: [Auth]
+      summary: Verifikasi email dengan token sekali pakai
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/VerifyEmailInput" }
+      responses:
+        "204":
+          description: Email terverifikasi.
+        "400":
+          description: Token tidak valid, sudah dipakai, atau kedaluwarsa.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Masuk dan buat sesi
+      description: |
+        Kredensial salah dan email tak terdaftar sama-sama menghasilkan
+        `401 invalid_credentials` setelah verifikasi Argon2id (termasuk
+        verifikasi dummy untuk email tak dikenal). Email yang belum
+        terverifikasi menghasilkan `403 email_not_verified`. Sesi baru
+        dikirim lewat `Set-Cookie`.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginInput" }
+      responses:
+        "200":
+          description: Berhasil masuk; cookie sesi diset.
+          headers:
+            Set-Cookie:
+              description: Cookie sesi opaque `HttpOnly; SameSite=Lax; Path=/` (+ `Secure` di produksi).
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserView" }
+        "401":
+          description: Kredensial tidak valid.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "403":
+          description: Email belum diverifikasi (`email_not_verified`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Keluar dan cabut sesi saat ini
+      description: Selalu `204` dan selalu menghapus cookie sesi, meskipun tidak ada sesi aktif.
+      responses:
+        "204":
+          description: Sesi dicabut (bila ada) dan cookie dihapus.
+          headers:
+            Set-Cookie:
+              description: Cookie sesi kedaluwarsa (`Max-Age=0`).
+              schema: { type: string }
+
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Profil pengguna saat ini
+      responses:
+        "200":
+          description: Profil pengguna.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserView" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /auth/password/forgot:
+    post:
+      tags: [Auth]
+      summary: Minta tautan atur ulang kata sandi
+      description: |
+        Selalu `202` untuk input yang valid (tidak dapat dipakai menebak akun).
+        Hanya akun terverifikasi yang menerima email; token berlaku 30 menit,
+        sekali pakai, dan menggugurkan token reset sebelumnya.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ForgotPasswordInput" }
+      responses:
+        "202":
+          description: Permintaan diterima (generik).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MessageResponse" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /auth/password/reset:
+    post:
+      tags: [Auth]
+      summary: Atur ulang kata sandi dengan token
+      description: Mengganti kata sandi dan mencabut **semua** sesi pengguna. Token sekali pakai.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ResetPasswordInput" }
+      responses:
+        "204":
+          description: Kata sandi diubah; semua sesi dicabut.
+        "400":
+          description: Token tidak valid atau kedaluwarsa (`invalid_token`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /auth/password/change:
+    post:
+      tags: [Auth]
+      summary: Ubah kata sandi
+      description: Memverifikasi kata sandi saat ini, lalu mencabut semua sesi lain (sesi saat ini tetap aktif).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChangePasswordInput" }
+      responses:
+        "204":
+          description: Kata sandi diubah; sesi lain dicabut.
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /auth/sessions:
+    get:
+      tags: [Auth]
+      summary: Daftar sesi aktif milik pengguna
+      responses:
+        "200":
+          description: Sesi aktif (tanpa materi token).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/SessionView" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /auth/sessions/revoke:
+    post:
+      tags: [Auth]
+      summary: Cabut satu sesi atau semua sesi
+      description: |
+        Kirim `{ "session_id": "<uuid>" }` untuk satu sesi milik sendiri, atau
+        `{ "all": true }` untuk semua sesi. Bila sesi saat ini ikut dicabut,
+        cookie sesi juga dihapus. Sesi milik akun lain menghasilkan `404`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RevokeSessionsInput" }
+      responses:
+        "204":
+          description: Sesi dicabut.
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /items:
+    get:
+      tags: [Items]
+      summary: Daftar barang
+      parameters:
+        - { $ref: "#/components/parameters/Search" }
+        - { $ref: "#/components/parameters/Cursor" }
+        - { $ref: "#/components/parameters/Limit" }
+      responses:
+        "200":
+          description: Halaman barang terbaru lebih dulu.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ItemPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    post:
+      tags: [Items]
+      summary: Buat barang
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateItemInput" }
+      responses:
+        "201":
+          description: Barang dibuat.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ItemView" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /items/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/Id" }
+    get:
+      tags: [Items]
+      summary: Ambil barang
+      responses:
+        "200":
+          description: Barang.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ItemView" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [Items]
+      summary: Perbarui sebagian barang
+      description: Field yang tidak dikirim tidak berubah; `null` eksplisit mengosongkan field nullable.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateItemInput" }
+      responses:
+        "200":
+          description: Barang diperbarui.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ItemView" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    delete:
+      tags: [Items]
+      summary: Hapus barang (soft delete)
+      description: |
+        Barang ditandai terhapus, garansinya dihapus lunak, pengingat tertunda
+        dibatalkan, dan dokumen terkait dilepas (`item_id` menjadi `null`) tanpa
+        menghapus berkas.
+      responses:
+        "204":
+          description: Barang dihapus.
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /documents:
+    get:
+      tags: [Documents]
+      summary: Daftar dokumen
+      parameters:
+        - { $ref: "#/components/parameters/Search" }
+        - name: category
+          in: query
+          schema: { $ref: "#/components/schemas/DocumentCategory" }
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/DocumentStatus" }
+        - name: item_id
+          in: query
+          schema: { type: string, format: uuid }
+        - { $ref: "#/components/parameters/Cursor" }
+        - { $ref: "#/components/parameters/Limit" }
+      responses:
+        "200":
+          description: Halaman dokumen (tanpa `upload_url`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DocumentPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    post:
+      tags: [Documents]
+      summary: Reservasi metadata dokumen dan dapatkan URL unggah
+      description: |
+        Membuat dokumen + `file_objects` berstatus `pending_upload` dan
+        mengembalikan `upload_url` (`PUT /documents/{id}/content`). Wajib
+        menyertakan header `Idempotency-Key` (8–128 karakter). Permintaan ulang
+        dengan kunci dan isi yang sama mengembalikan dokumen yang sama; kunci
+        sama dengan isi berbeda menghasilkan `409 idempotency_conflict`.
+      parameters:
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateDocumentInput" }
+      responses:
+        "202":
+          description: Dokumen direservasi; unggah berkas ke `upload_url`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DocumentView" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409":
+          description: Konflik idempotensi (`idempotency_conflict`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /documents/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/Id" }
+    get:
+      tags: [Documents]
+      summary: Detail dokumen dan garansi tertaut
+      responses:
+        "200":
+          description: Dokumen beserta `linked_warranties`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DocumentDetailView" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [Documents]
+      summary: Perbarui metadata dokumen
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateDocumentInput" }
+      responses:
+        "200":
+          description: Dokumen diperbarui.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DocumentView" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    delete:
+      tags: [Documents]
+      summary: Hapus dokumen (soft delete) dan jadwalkan pembersihan objek
+      description: Akses langsung ditutup; worker menghapus objek fisik secara idempoten.
+      responses:
+        "204":
+          description: Dokumen dihapus.
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /documents/{id}/content:
+    parameters:
+      - { $ref: "#/components/parameters/Id" }
+    put:
+      tags: [Documents]
+      summary: Unggah isi berkas mentah
+      description: |
+        Badan permintaan adalah **byte mentah** berkas (bukan multipart).
+        Nama berkas asli dikirim URL-encoded di header `X-File-Name`.
+        Batas ukuran `UPLOAD_MAX_BYTES` (maks 15 MiB) + kuota akun
+        (`STORAGE_QUOTA_BYTES`). Jenis konten ditentukan dari *magic bytes*
+        (PDF `%PDF-`, JPEG, PNG), bukan dari header klien. Berkas ditulis ke
+        area karantina dan status menjadi `scanning`; event outbox
+        `scan.requested` dibuat dalam transaksi yang sama. Hanya boleh saat
+        status berkas `pending_upload` atau `failed` (unggah ulang).
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "202":
+          description: Berkas diterima dan masuk antrean pemindaian.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DocumentStatusView" }
+        "400":
+          description: Berkas kosong (`bad_request`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Status berkas tidak mengizinkan unggahan (`invalid_state`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "413":
+          description: Berkas melebihi batas atau kuota (`payload_too_large` / `storage_quota_exceeded`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "415":
+          description: Magic bytes bukan PDF/JPEG/PNG; berkas langsung ditolak (`unsupported_media_type`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+    get:
+      tags: [Documents]
+      summary: Unduh berkas dokumen
+      description: |
+        Hanya berhasil bila status berkas `available` (lolos pemindaian).
+        Respons selalu `Content-Disposition: attachment` (dengan fallback ASCII
+        dan `filename*=UTF-8''…`), `X-Content-Type-Options: nosniff`,
+        `Cache-Control: private, no-store`, dan CSP `default-src 'none'; sandbox`.
+        Tidak ada URL publik, presigned URL, atau pratinjau inline.
+      responses:
+        "200":
+          description: Isi berkas.
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+            X-Content-Type-Options:
+              schema: { type: string, const: nosniff }
+            Cache-Control:
+              schema: { type: string, const: private, no-store }
+            Content-Security-Policy:
+              schema: { type: string, const: "default-src 'none'; sandbox" }
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+            image/jpeg:
+              schema: { type: string, format: binary }
+            image/png:
+              schema: { type: string, format: binary }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Berkas belum/tidak tersedia (`file_not_available`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /documents/{id}/status:
+    parameters:
+      - { $ref: "#/components/parameters/Id" }
+    get:
+      tags: [Documents]
+      summary: Status pemindaian dokumen (untuk polling)
+      responses:
+        "200":
+          description: Status terkini berkas.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DocumentStatusView" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /warranties:
+    get:
+      tags: [Warranties]
+      summary: Daftar garansi
+      parameters:
+        - name: item_id
+          in: query
+          schema: { type: string, format: uuid }
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/WarrantyStatus" }
+        - { $ref: "#/components/parameters/Cursor" }
+        - { $ref: "#/components/parameters/Limit" }
+      responses:
+        "200":
+          description: Halaman garansi dengan status turunan.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WarrantyPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    post:
+      tags: [Warranties]
+      summary: Buat garansi dan jadwalkan pengingat
+      description: |
+        `item_id` harus milik pengguna (selain itu `404`). Bila `end_date` diisi,
+        baris pengingat untuk offset 30/14/7 hari dibuat hanya untuk tanggal
+        yang belum lewat (≥ hari ini di zona waktu akun), idempoten terhadap
+        `(warranty_id, offset_days, scheduled_for)`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateWarrantyInput" }
+      responses:
+        "201":
+          description: Garansi dibuat.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WarrantyView" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /warranties/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/Id" }
+    get:
+      tags: [Warranties]
+      summary: Ambil garansi
+      responses:
+        "200":
+          description: Garansi.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WarrantyView" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [Warranties]
+      summary: Perbarui garansi dan rekonsiliasi pengingat
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateWarrantyInput" }
+      responses:
+        "200":
+          description: Garansi diperbarui.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WarrantyView" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    delete:
+      tags: [Warranties]
+      summary: Hapus garansi (soft delete) dan batalkan pengingat tertunda
+      responses:
+        "204":
+          description: Garansi dihapus.
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /warranties/{id}/documents:
+    parameters:
+      - { $ref: "#/components/parameters/Id" }
+    post:
+      tags: [Warranties]
+      summary: Tautkan dokumen milik sendiri ke garansi
+      description: Idempoten (menautkan dua kali tetap `204`). Kedua sumber daya harus milik pengguna.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LinkDocumentInput" }
+      responses:
+        "204":
+          description: Dokumen tertaut.
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    delete:
+      tags: [Warranties]
+      summary: Lepas tautan dokumen dari garansi
+      description: Tidak menghapus dokumen maupun berkas. Bila tautan tidak ada, tetap `204`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LinkDocumentInput" }
+      responses:
+        "204":
+          description: Tautan dilepas (bila ada).
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /reminders:
+    get:
+      tags: [Reminders]
+      summary: Kotak masuk pengingat di aplikasi
+      description: |
+        `all` (default) mengembalikan riwayat yang sudah dikirim/dibaca/dibatalkan;
+        `unread` hanya yang berstatus `delivered`. Pengingat yang belum jatuh
+        tempo (`scheduled`) belum merupakan notifikasi dan tidak ditampilkan.
+        Hanya pengingat dalam aplikasi; tidak ada jaminan pengiriman email/push.
+      parameters:
+        - name: filter
+          in: query
+          schema:
+            type: string
+            enum: [all, unread]
+            default: all
+      responses:
+        "200":
+          description: Daftar pengingat dan jumlah belum dibaca.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReminderListResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /reminders/{id}/read:
+    parameters:
+      - { $ref: "#/components/parameters/Id" }
+    post:
+      tags: [Reminders]
+      summary: Tandai pengingat sudah dibaca
+      description: Idempoten untuk pengingat berstatus `delivered` atau `read`. Pengingat `scheduled`/`cancelled`/`failed` menghasilkan `409 invalid_state`.
+      responses:
+        "204":
+          description: Ditandai sudah dibaca.
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Pengingat belum dikirim atau sudah dibatalkan (`invalid_state`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+
+  /dashboard:
+    get:
+      tags: [Dashboard]
+      summary: Ringkasan akun
+      responses:
+        "200":
+          description: Agregat milik pengguna.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DashboardView" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /privacy/export:
+    get:
+      tags: [Privacy]
+      summary: Daftar permintaan ekspor terbaru
+      responses:
+        "200":
+          description: Hingga 20 permintaan ekspor terakhir milik pengguna.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/ExportRequestView" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [Privacy]
+      summary: Minta ekspor data (butuh kata sandi ulang)
+      description: |
+        Memverifikasi ulang kata sandi, lalu membuat permintaan ekspor `queued`.
+        Worker membangun ZIP berisi `metadata.json`, `items.csv`,
+        `documents.csv`, `warranties.csv`, `reminders.csv`, dan
+        `files/{document_id}-{nama}` untuk berkas `available`. Hanya satu
+        ekspor aktif pada satu waktu (`409 export_in_progress`). Tautan unduhan
+        berlaku `EXPORT_TTL_HOURS` (default 1 jam).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReauthInput" }
+      responses:
+        "202":
+          description: Ekspor diantrekan.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExportRequestView" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409":
+          description: Ekspor lain masih diproses (`export_in_progress`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /privacy/export/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/Id" }
+    get:
+      tags: [Privacy]
+      summary: Status permintaan ekspor
+      responses:
+        "200":
+          description: Status ekspor (`download_url` hanya ada saat siap dan belum kedaluwarsa).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExportRequestView" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /privacy/export/{id}/download:
+    parameters:
+      - { $ref: "#/components/parameters/Id" }
+    get:
+      tags: [Privacy]
+      summary: Unduh arsip ekspor ZIP (hanya pemilik)
+      responses:
+        "200":
+          description: Arsip ZIP.
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+            Cache-Control:
+              schema: { type: string, const: private, no-store }
+            X-Content-Type-Options:
+              schema: { type: string, const: nosniff }
+          content:
+            application/zip:
+              schema: { type: string, format: binary }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Ekspor belum siap (`export_not_ready`) atau gagal.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "410":
+          description: Ekspor sudah kedaluwarsa (`export_expired`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /privacy/delete-account:
+    post:
+      tags: [Privacy]
+      summary: Hapus akun (butuh kata sandi + konfirmasi "HAPUS AKUN")
+      description: |
+        `confirmation` harus persis `HAPUS AKUN` (setelah trim). Frasa yang
+        salah ditolak `422` sebelum memakai kuota batas laju. Setelah kata sandi
+        terverifikasi: akun dinonaktifkan seketika (`deleted_at`, email
+        dianonimkan, hash kata sandi dinonaktifkan), semua sesi dan token
+        dicabut, ekspor dibatalkan, cookie dihapus, dan `deletion_request`
+        dibuat. Worker membersihkan metadata, menghapus objek berkas & ekspor,
+        lalu menandai permintaan `completed`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeleteAccountInput" }
+      responses:
+        "202":
+          description: Penghapusan akun diterima dan diproses di latar belakang; cookie dihapus.
+          headers:
+            Set-Cookie:
+              description: Cookie sesi kedaluwarsa.
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeleteAccountResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: keepsafe_session
+      description: >-
+        Di produksi namanya `__Host-keepsafe_session` dengan atribut `Secure`.
+        Nilai adalah token acak 256-bit opaque.
+
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    Search:
+      name: search
+      in: query
+      description: Pencarian substring (case-insensitive) pada judul/nama; wildcard di-escape.
+      schema: { type: string, maxLength: 200 }
+    Cursor:
+      name: cursor
+      in: query
+      description: Cursor opaque dari `next_cursor` halaman sebelumnya. Jangan dimodifikasi.
+      schema: { type: string, maxLength: 256 }
+    Limit:
+      name: limit
+      in: query
+      description: Jumlah item per halaman (di luar rentang akan di-clamp ke 1–100).
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Kunci idempotensi unik 8–128 karakter; berlaku 24 jam untuk endpoint yang sama.
+      schema: { type: string, minLength: 8, maxLength: 128 }
+
+  responses:
+    Unauthorized:
+      description: Sesi tidak ada, kedaluwarsa, atau dicabut.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example:
+            error:
+              code: unauthorized
+              message: Sesi tidak valid atau telah berakhir. Silakan masuk kembali.
+              request_id: 5f0c8e2a9b6d4c1e8a7b3f2d1c0e9f8a
+    NotFound:
+      description: Sumber daya tidak ditemukan atau bukan milik pengguna.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example:
+            error:
+              code: not_found
+              message: Sumber daya tidak ditemukan.
+              request_id: 5f0c8e2a9b6d4c1e8a7b3f2d1c0e9f8a
+    ValidationError:
+      description: Input tidak valid; lihat `error.fields`.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example:
+            error:
+              code: validation_error
+              message: Periksa kembali data yang Anda masukkan.
+              request_id: 5f0c8e2a9b6d4c1e8a7b3f2d1c0e9f8a
+              fields:
+                - field: name
+                  message: Nama barang wajib diisi, 1–120 karakter.
+    TooManyRequests:
+      description: Batas laju terlampaui; lihat header `Retry-After`.
+      headers:
+        Retry-After:
+          description: Detik hingga boleh mencoba lagi.
+          schema: { type: integer, minimum: 1 }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example:
+            error:
+              code: rate_limited
+              message: Terlalu banyak percobaan. Coba lagi beberapa saat lagi.
+              request_id: 5f0c8e2a9b6d4c1e8a7b3f2d1c0e9f8a
+    ServiceUnavailable:
+      description: Dependensi (basis data/penyimpanan) sementara tidak tersedia.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+
+  schemas:
+    ErrorEnvelope:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, request_id]
+          properties:
+            code:
+              type: string
+              description: Kode galat stabil untuk pemrograman.
+              examples:
+                - validation_error
+                - rate_limited
+                - not_found
+            message:
+              type: string
+              description: Pesan aman untuk pengguna (Bahasa Indonesia).
+            request_id: { type: string }
+            fields:
+              type: array
+              description: Hanya ada pada `validation_error`.
+              items:
+                type: object
+                required: [field, message]
+                properties:
+                  field: { type: string }
+                  message: { type: string }
+
+    MessageResponse:
+      type: object
+      required: [message]
+      properties:
+        message: { type: string }
+
+    RegisterInput:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+        password: { type: string, minLength: 15, maxLength: 256 }
+        timezone:
+          type: string
+          default: Asia/Jakarta
+          description: Nama zona waktu IANA, mis. `Asia/Jakarta`.
+
+    VerifyEmailInput:
+      type: object
+      additionalProperties: false
+      required: [token]
+      properties:
+        token: { type: string, maxLength: 256 }
+
+    LoginInput:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string }
+
+    ForgotPasswordInput:
+      type: object
+      additionalProperties: false
+      required: [email]
+      properties:
+        email: { type: string, format: email }
+
+    ResetPasswordInput:
+      type: object
+      additionalProperties: false
+      required: [token, new_password]
+      properties:
+        token: { type: string }
+        new_password: { type: string, minLength: 15, maxLength: 256 }
+
+    ChangePasswordInput:
+      type: object
+      additionalProperties: false
+      required: [current_password, new_password]
+      properties:
+        current_password: { type: string }
+        new_password: { type: string, minLength: 15, maxLength: 256 }
+
+    RevokeSessionsInput:
+      type: object
+      additionalProperties: false
+      properties:
+        session_id: { type: string, format: uuid }
+        all: { type: boolean }
+      description: "Sertakan `session_id` atau `all: true`."
+
+    UserView:
+      type: object
+      required: [id, email, timezone, email_verified_at, last_login_at, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        timezone: { type: string }
+        email_verified_at: { type: [string, "null"], format: date-time }
+        last_login_at: { type: [string, "null"], format: date-time }
+        created_at: { type: string, format: date-time }
+
+    SessionView:
+      type: object
+      required: [id, created_at, last_seen_at, expires_at, current]
+      properties:
+        id: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+        last_seen_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        current: { type: boolean }
+
+    ItemView:
+      type: object
+      required: [id, name, description, purchased_on, price, currency, merchant, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, maxLength: 120 }
+        description: { type: [string, "null"], maxLength: 2000 }
+        purchased_on: { type: [string, "null"], format: date }
+        price:
+          type: [string, "null"]
+          description: Desimal `NUMERIC(15,2)` sebagai string, mis. `"8450000.00"`.
+          pattern: '^\d{1,13}\.\d{2}$'
+        currency: { type: string, pattern: '^[A-Z]{3}$', examples: [IDR] }
+        merchant: { type: [string, "null"], maxLength: 160 }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    CreateItemInput:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        description: { type: [string, "null"], maxLength: 2000 }
+        purchased_on: { type: [string, "null"], format: date }
+        price:
+          type: [string, "null"]
+          description: Angka non-negatif hingga 13 digit bulat dan 2 desimal; tanpa notasi ilmiah atau tanda.
+          pattern: '^\d{1,13}(\.\d{1,2})?$'
+        currency: { type: string, default: IDR, pattern: '^[A-Za-z]{3}$' }
+        merchant: { type: [string, "null"], maxLength: 160 }
+
+    UpdateItemInput:
+      type: object
+      additionalProperties: false
+      description: Semua field opsional; field nullable dapat dikosongkan dengan `null`.
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        description: { type: [string, "null"], maxLength: 2000 }
+        purchased_on: { type: [string, "null"], format: date }
+        price: { type: [string, "null"], pattern: '^\d{1,13}(\.\d{1,2})?$' }
+        currency: { type: string, pattern: '^[A-Za-z]{3}$' }
+        merchant: { type: [string, "null"], maxLength: 160 }
+
+    ItemPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ItemView" }
+        next_cursor: { type: [string, "null"] }
+
+    DocumentCategory:
+      type: string
+      enum: [receipt, warranty_card, manual, other_safe]
+
+    DocumentStatus:
+      type: string
+      enum: [pending_upload, scanning, available, rejected, failed]
+      description: >-
+        Status berkas yang terlihat oleh pengguna. Status internal
+        `deleting`/`deleted` tidak pernah muncul karena dokumen terhapus tidak
+        dikembalikan API.
+
+    ScanResult:
+      type: [string, "null"]
+      enum:
+        - clean
+        - malware_detected
+        - content_invalid
+        - content_type_unsupported
+        - scan_unavailable
+        - quarantine_missing
+        - object_missing
+        - null
+
+    DocumentView:
+      type: object
+      required:
+        - id
+        - title
+        - category
+        - notes
+        - item_id
+        - item_name
+        - file_id
+        - status
+        - original_filename
+        - content_type
+        - size_bytes
+        - sha256_hex
+        - scan_result
+        - scan_at
+        - created_at
+        - updated_at
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string, maxLength: 160 }
+        category: { $ref: "#/components/schemas/DocumentCategory" }
+        notes: { type: [string, "null"], maxLength: 2000 }
+        item_id: { type: [string, "null"], format: uuid }
+        item_name: { type: [string, "null"] }
+        file_id: { type: string, format: uuid }
+        status: { $ref: "#/components/schemas/DocumentStatus" }
+        original_filename: { type: [string, "null"] }
+        content_type:
+          type: [string, "null"]
+          enum: [application/pdf, image/jpeg, image/png, null]
+        size_bytes: { type: [integer, "null"], minimum: 1, maximum: 15728640 }
+        sha256_hex: { type: [string, "null"], pattern: '^[0-9a-f]{64}$' }
+        scan_result: { $ref: "#/components/schemas/ScanResult" }
+        scan_at: { type: [string, "null"], format: date-time }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        upload_url:
+          type: string
+          description: Hanya muncul pada respons `POST /documents`.
+          example: /api/v1/documents/7d0c4a8e-3f6b-4c2a-9d1e-2b5f8a6c9d10/content
+
+    DocumentDetailView:
+      allOf:
+        - $ref: "#/components/schemas/DocumentView"
+        - type: object
+          required: [linked_warranties]
+          properties:
+            linked_warranties:
+              type: array
+              items: { $ref: "#/components/schemas/LinkedWarrantyView" }
+
+    LinkedWarrantyView:
+      type: object
+      required: [id, provider, end_date, status]
+      properties:
+        id: { type: string, format: uuid }
+        provider: { type: [string, "null"] }
+        end_date: { type: [string, "null"], format: date }
+        status: { $ref: "#/components/schemas/WarrantyStatus" }
+
+    DocumentStatusView:
+      type: object
+      required: [id, status, scan_result, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        status: { $ref: "#/components/schemas/DocumentStatus" }
+        scan_result: { $ref: "#/components/schemas/ScanResult" }
+        updated_at: { type: string, format: date-time }
+
+    CreateDocumentInput:
+      type: object
+      additionalProperties: false
+      required: [title, category]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 160 }
+        category: { $ref: "#/components/schemas/DocumentCategory" }
+        notes: { type: [string, "null"], maxLength: 2000 }
+        item_id: { type: [string, "null"], format: uuid }
+
+    UpdateDocumentInput:
+      type: object
+      additionalProperties: false
+      description: Minimal satu field harus dikirim; `null` mengosongkan `notes`/`item_id`.
+      properties:
+        title: { type: string, minLength: 1, maxLength: 160 }
+        category: { $ref: "#/components/schemas/DocumentCategory" }
+        notes: { type: [string, "null"], maxLength: 2000 }
+        item_id: { type: [string, "null"], format: uuid }
+
+    DocumentPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/DocumentView" }
+        next_cursor: { type: [string, "null"] }
+
+    WarrantyStatus:
+      type: string
+      enum: [unknown, active, expiring_soon, expired]
+      description: |
+        Diturunkan saat dibaca dari `end_date` dan tanggal hari ini di zona
+        waktu akun:
+        - `unknown`: `end_date` kosong;
+        - `expired`: hari ini > `end_date`;
+        - `expiring_soon`: 0–30 hari tersisa (termasuk hari ini dan hari ke-30);
+        - `active`: masih lebih dari 30 hari.
+
+    WarrantyView:
+      type: object
+      required:
+        - id
+        - item_id
+        - item_name
+        - provider
+        - start_date
+        - end_date
+        - terms
+        - status
+        - days_remaining
+        - document_ids
+        - created_at
+        - updated_at
+      properties:
+        id: { type: string, format: uuid }
+        item_id: { type: string, format: uuid }
+        item_name: { type: string }
+        provider: { type: [string, "null"], maxLength: 160 }
+        start_date: { type: [string, "null"], format: date }
+        end_date: { type: [string, "null"], format: date }
+        terms: { type: [string, "null"], maxLength: 4000 }
+        status: { $ref: "#/components/schemas/WarrantyStatus" }
+        days_remaining:
+          type: [integer, "null"]
+          description: Selisih hari kalender `end_date - hari ini`; negatif bila sudah lewat.
+        document_ids:
+          type: array
+          items: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    CreateWarrantyInput:
+      type: object
+      additionalProperties: false
+      required: [item_id]
+      properties:
+        item_id: { type: string, format: uuid }
+        provider: { type: [string, "null"], maxLength: 160 }
+        start_date: { type: [string, "null"], format: date }
+        end_date: { type: [string, "null"], format: date }
+        terms: { type: [string, "null"], maxLength: 4000 }
+
+    UpdateWarrantyInput:
+      type: object
+      additionalProperties: false
+      description: Minimal satu field harus dikirim; `null` mengosongkan field nullable.
+      properties:
+        provider: { type: [string, "null"], maxLength: 160 }
+        start_date: { type: [string, "null"], format: date }
+        end_date: { type: [string, "null"], format: date }
+        terms: { type: [string, "null"], maxLength: 4000 }
+
+    WarrantyPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/WarrantyView" }
+        next_cursor: { type: [string, "null"] }
+
+    LinkDocumentInput:
+      type: object
+      additionalProperties: false
+      required: [document_id]
+      properties:
+        document_id: { type: string, format: uuid }
+
+    ReminderView:
+      type: object
+      required:
+        - id
+        - warranty_id
+        - item_id
+        - item_name
+        - warranty_provider
+        - warranty_end_date
+        - offset_days
+        - scheduled_for
+        - status
+        - delivered_at
+        - read_at
+        - cancelled_at
+        - created_at
+        - warranty_status
+      properties:
+        id: { type: string, format: uuid }
+        warranty_id: { type: string, format: uuid }
+        item_id: { type: string, format: uuid }
+        item_name: { type: string }
+        warranty_provider: { type: [string, "null"] }
+        warranty_end_date: { type: [string, "null"], format: date }
+        offset_days: { type: integer, minimum: 0, maximum: 365 }
+        scheduled_for: { type: string, format: date }
+        status:
+          type: string
+          enum: [scheduled, delivered, read, cancelled, failed]
+        delivered_at: { type: [string, "null"], format: date-time }
+        read_at: { type: [string, "null"], format: date-time }
+        cancelled_at: { type: [string, "null"], format: date-time }
+        created_at: { type: string, format: date-time }
+        warranty_status: { $ref: "#/components/schemas/WarrantyStatus" }
+
+    ReminderListResponse:
+      type: object
+      required: [items, unread_count]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ReminderView" }
+        unread_count: { type: integer, minimum: 0 }
+
+    UpcomingWarrantyView:
+      type: object
+      required: [warranty_id, item_id, item_name, provider, end_date, days_remaining, status]
+      properties:
+        warranty_id: { type: string, format: uuid }
+        item_id: { type: string, format: uuid }
+        item_name: { type: string }
+        provider: { type: [string, "null"] }
+        end_date: { type: string, format: date }
+        days_remaining: { type: integer }
+        status: { $ref: "#/components/schemas/WarrantyStatus" }
+
+    DashboardView:
+      type: object
+      required:
+        - total_items
+        - available_documents
+        - active_warranties
+        - expiring_soon_warranties
+        - expired_warranties
+        - unread_reminders
+        - storage_used_bytes
+        - storage_quota_bytes
+        - upcoming
+      properties:
+        total_items: { type: integer, minimum: 0 }
+        available_documents: { type: integer, minimum: 0 }
+        active_warranties: { type: integer, minimum: 0 }
+        expiring_soon_warranties: { type: integer, minimum: 0 }
+        expired_warranties: { type: integer, minimum: 0 }
+        unread_reminders: { type: integer, minimum: 0 }
+        storage_used_bytes: { type: integer, minimum: 0 }
+        storage_quota_bytes: { type: integer, minimum: 0 }
+        upcoming:
+          type: array
+          description: Garansi mendatang terdekat (berakhir hari ini atau kemudian).
+          items: { $ref: "#/components/schemas/UpcomingWarrantyView" }
+
+    ReauthInput:
+      type: object
+      additionalProperties: false
+      required: [password]
+      properties:
+        password: { type: string }
+
+    DeleteAccountInput:
+      type: object
+      additionalProperties: false
+      required: [password, confirmation]
+      properties:
+        password: { type: string }
+        confirmation:
+          type: string
+          const: HAPUS AKUN
+          description: Harus persis `HAPUS AKUN` (huruf kapital).
+
+    ExportRequestView:
+      type: object
+      required: [id, status, size_bytes, expires_at, created_at, completed_at, download_url]
+      properties:
+        id: { type: string, format: uuid }
+        status:
+          type: string
+          enum: [queued, processing, ready, failed, expired]
+        size_bytes: { type: [integer, "null"] }
+        expires_at: { type: [string, "null"], format: date-time }
+        created_at: { type: string, format: date-time }
+        completed_at: { type: [string, "null"], format: date-time }
+        download_url:
+          type: [string, "null"]
+          description: Ada hanya saat `status = ready` dan belum kedaluwarsa.
+
+    DeleteAccountResponse:
+      type: object
+      required: [request_id, status, message]
+      properties:
+        request_id:
+          type: string
+          format: uuid
+          description: ID permintaan penghapusan untuk pelacakan.
+        status: { type: string, const: queued }
+        message: { type: string }

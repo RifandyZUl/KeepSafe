@@ -1,0 +1,29 @@
+[package]
+name = "keepsafe-api"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+axum.workspace = true
+bytes.workspace = true
+chrono.workspace = true
+dotenvy = "0.15"
+http.workspace = true
+keepsafe-application = { path = "../../crates/application" }
+keepsafe-domain = { path = "../../crates/domain" }
+keepsafe-infra = { path = "../../crates/infra" }
+percent-encoding.workspace = true
+rand.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+tower.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+http-body-util = "0.1"
