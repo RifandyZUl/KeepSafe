@@ -78,6 +78,11 @@ jobs:
   dependencies:
     name: Dependensi — cargo audit + npm audit
     runs-on: ubuntu-latest
+    # rustsec/audit-check membuat check run (termasuk untuk peringatan
+    # "unmaintained"); izin checks: write hanya diberikan ke job ini.
+    permissions:
+      contents: read
+      checks: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: cargo audit (RustSec)
