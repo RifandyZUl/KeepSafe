@@ -73,4 +73,8 @@ jobs:
         run: docker compose logs --tail=200 api worker caddy
       - name: Hentikan stack
         if: always()
-        run: docker compose down -v
+        run: |
+          # mail-sync memegang volume mail-data; lepaskan dulu agar `down -v`
+          # bisa menghapus semua volume tanpa peringatan "still in use".
+          docker rm -f keepsafe-mail-sync || true
+          docker compose down -v
