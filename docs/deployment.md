@@ -148,12 +148,12 @@ sampai siap. Email ditulis ke volume `mail-data` sebagai `.eml`.
    `PUBLIC_BASE_URL=http://localhost:5173`, `SCANNER_MODE=builtin`,
    `STORAGE_DRIVER=local`, `MAIL_DRIVER=file`, `RUN_MIGRATIONS=true` pada satu
    proses).
-3. API: `cargo run -p keepsafe-api`
-4. Worker: `cargo run -p keepsafe-worker`
+3. API (dari `backend/`): `cargo run -p keepsafe-api`
+4. Worker (dari `backend/`): `cargo run -p keepsafe-worker`
 5. Web:
 
    ```bash
-   cd apps/web
+   cd frontend
    npm ci
    npm run dev     # http://localhost:5173, proxy /api/v1 ke 127.0.0.1:8080
    ```
@@ -167,9 +167,9 @@ longgar; jangan dipakai di produksi).
 
 ### Artefak
 
-- `infra/docker/api.Dockerfile`, `worker.Dockerfile`, `web.Dockerfile` —
+- `backend/Dockerfile` (target `api` dan `worker`) dan `frontend/Dockerfile` —
   multi-stage, runtime non-root.
-- Binary Rust release: `cargo build --release -p keepsafe-api -p keepsafe-worker`.
+- Binary Rust release (dari `backend/`): `cargo build --release -p keepsafe-api -p keepsafe-worker`.
 - Web: `npm ci && npm run build` menghasilkan `build/` untuk adapter-node.
 
 ### Urutan deploy yang disarankan

@@ -30,8 +30,8 @@ services:
 
   s3-bucket:
     build:
-      context: ../..
-      dockerfile: infra/docker/api.Dockerfile
+      context: ../../backend
+      target: api
     entrypoint:
       - curl
       - -fsS

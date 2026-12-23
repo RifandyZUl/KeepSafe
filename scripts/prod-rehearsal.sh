@@ -4,6 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+export MSYS_NO_PATHCONV=1 # Git Bash would rewrite container paths such as /data
 export COMPOSE_PROJECT_NAME=keepsafe-rehearsal
 export PUBLIC_HOST=localhost
 export DATABASE_URL=postgres://keepsafe:rehearsal@postgres:5432/keepsafe

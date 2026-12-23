@@ -16,7 +16,7 @@ dapat diperiksa.
 | Adapter S3 | Diuji terhadap MinIO lokal (roundtrip, prefix, akses anonim ditolak) | Ya untuk kompatibilitas S3; **bukan** bukti penyedia cloud/IAM produksi |
 | Adapter Resend | Diuji terhadap server HTTP tiruan lokal | Ya untuk kontrak API; **bukan** bukti pengiriman nyata |
 | Kontrak OpenAPI | Skrip lokal lulus (40 operasi / 28 path cocok dengan router Axum) | Ya untuk path+metode; belum memvalidasi skema; job CI hijau di GitHub Actions untuk commit `20384cd` (22 Des 2026); versi yang diubah setelahnya belum dieksekusi |
-| E2E Playwright | 33/33 lulus lokal (11 skenario di Edge, Firefox, WebKit), termasuk alur terautentikasi dan axe | Ya untuk stack Compose lokal |
+| E2E Playwright | 36/36 lulus lokal (12 skenario di Edge, Firefox, WebKit), termasuk alur terautentikasi dan axe | Ya untuk stack Compose lokal |
 | Latihan restore | Lokal lulus 22 Des (16 tabel/182 baris + 4 objek SHA-256 identik, 14,8 dtk) | Hanya langkah dasar di satu host; RPO/RTO penyedia belum terbukti |
 | Kerangka produksi (`compose.prod.yaml`) | Gladi lokal lulus: HTTPS, `APP_ENV=production`, S3 (versitygw), Resend tiruan, ClamAV; smoke 96/96 | Hanya konfigurasinya; **bukan** penyedia nyata |
 | Layanan produksi nyata (S3 terkelola, ClamAV terkelola, Resend) | Belum diuji | Tidak |
@@ -111,7 +111,7 @@ dapat diperiksa.
 | SBOM/provenance/signing | 🟡 | SBOM CycloneDX per image di `ci.yml`; `release.yml` (tag `v*`) menambah provenance SLSA, SBOM, dan tanda tangan cosign keyless. `release.yml` belum pernah dieksekusi |
 | Scan image container | 🟡 | Trivy CRITICAL/HIGH (ignore-unfixed) per image di workflow; hijau di GitHub Actions untuk commit `20384cd` (22 Des 2026); versi yang diubah setelahnya belum dieksekusi |
 | Pin action ke commit SHA | ✅ | Semua action di `ci.yml`, `nightly.yml`, dan `codeql.yml` dipin ke commit SHA dengan komentar asal |
-| E2E Playwright | ✅ lokal | 11 skenario × Edge, Firefox, WebKit = 33/33 lulus terhadap stack Compose (23 Des 2026), termasuk daftar → garansi → unggah → ekspor → hapus akun dan audit axe. Versi baru ini belum dieksekusi di nightly |
+| E2E Playwright | ✅ lokal | 12 skenario × Edge, Firefox, WebKit = 36/36 lulus terhadap stack Compose (23 Des 2026), termasuk daftar → garansi → unggah → ekspor → hapus akun dan audit axe. Versi baru ini belum dieksekusi di nightly |
 | Contract test OpenAPI | 🟡 | `scripts/check-openapi.mjs` lulus lokal: 40 operasi / 28 path cocok dengan router Axum; job `contract` di `ci.yml` hijau di GitHub Actions untuk commit `20384cd` (22 Des 2026); versi yang diubah setelahnya belum dieksekusi; skema payload belum divalidasi |
 | Nightly (smoke Compose + restore drill + E2E) | 🟡 | `.github/workflows/nightly.yml` (cron harian + manual) ada, YAML valid; jalur manualnya lulus lokal; hijau di GitHub Actions untuk commit `20384cd` (22 Des 2026); versi yang diubah setelahnya belum dieksekusi (tiga peramban, uji gangguan, beban, gladi produksi) |
 | Migrasi dari snapshot versi sebelumnya | ✅ | Uji `upgrade_from_first_schema_keeps_existing_data_usable`: skema 0001 berisi data → migrasi → login dan baca data lama lewat API. Data sintetis kecil, bukan salinan produksi |

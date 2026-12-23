@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1140 1280">
+  <!-- White halo: keeps the navy outline visible on dark backgrounds. -->
+  <path d="M230 274V120q0-80 80-80h410L906 224v56q90 32 184 44 14 260-94 506-124 268-428 420-304-152-428-420Q30 584 48 324q94-14 182-50Z" fill="#fff" stroke="#fff" stroke-width="44" stroke-linejoin="round"/>
+  <path d="M230 274V120q0-80 80-80h410L906 224v56q90 32 184 44 14 260-94 506-124 268-428 420-304-152-428-420Q30 584 48 324q94-14 182-50Z" fill="#1c365d"/>
+  <path d="M108 380q234-62 460-62v866Q82 936 108 380Z" fill="#fff"/>
+  <path d="M1028 380q-234-62-460-62v866q486-248 460-804Z" fill="#d3d8df"/>
+  <path d="M151 412q210-60 417-60v785Q124 914 151 412Z" fill="#05a896"/>
+  <path d="M985 412q-210-60-417-60v785q444-223 417-725Z" fill="#0a968a"/>
+  <path d="M230 120q0-80 80-80h410L906 224v416q-124 140-338 140T230 640Z" fill="#1c365d"/>
+  <path d="M270 108q0-26 26-26h397v110q0 62 62 62h111v434q-110 92-298 92T270 688Z" fill="#fff"/>
+  <path d="M693 82v110q0 62 62 62h111l-158 28q-46 4-42-42Z" fill="#d3d8df"/>
+  <path d="M731 108v88q0 20 20 20h88Z" fill="#d3d8df"/>
+  <path d="M342 200h214v32H342ZM342 326h451v31H342ZM342 402h451v31H342ZM342 478h451v31H342ZM342 553h451v31H342Z" fill="#b1bcc5"/>
+  <path d="M416 607v-23a152 152 0 0 1 304 0v23q36 12 36 58v194q0 64-64 64H443q-64 0-64-64V665q0-46 37-58Z" fill="#fff"/>
+  <path d="M478 660v-73a90 90 0 0 1 180 0v73" fill="none" stroke="#1c365d" stroke-width="44"/>
+  <rect x="416" y="644" width="305" height="244" rx="40" fill="#1c365d"/>
+  <path d="M553 772a35 35 0 1 1 30 0l9 56h-48Z" fill="#fff"/>
+</svg>

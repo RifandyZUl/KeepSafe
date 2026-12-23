@@ -45,6 +45,10 @@ Objek di storage:
 | `clean/{file_id}` | Berkas lolos pemindaian | Sampai dokumen/akun dihapus; objek yatim > 60 menit dibersihkan |
 | `exports/{export_id}.zip` | Arsip ekspor | `EXPORT_TTL_HOURS` (default 1 jam), lalu dihapus worker |
 
+Di peramban hanya ada dua cookie: cookie sesi (esensial, HttpOnly) dan `theme`
+(preferensi mode gelap/terang, bukan data pribadi, 1 tahun, dibuat hanya saat tombol
+tema ditekan).
+
 ## 3. Alur data
 
 ### Pengumpulan

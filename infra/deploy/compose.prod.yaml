@@ -63,8 +63,8 @@ x-rust-env: &rust-env
 services:
   api:
     build:
-      context: ../..
-      dockerfile: infra/docker/api.Dockerfile
+      context: ../../backend
+      target: api
     restart: unless-stopped
     environment:
       <<: *rust-env
@@ -76,8 +76,8 @@ services:
 
   worker:
     build:
-      context: ../..
-      dockerfile: infra/docker/worker.Dockerfile
+      context: ../../backend
+      target: worker
     restart: unless-stopped
     environment:
       <<: *rust-env
@@ -89,8 +89,7 @@ services:
 
   web:
     build:
-      context: ../..
-      dockerfile: infra/docker/web.Dockerfile
+      context: ../../frontend
     restart: unless-stopped
     environment:
       ORIGIN: https://${PUBLIC_HOST}

@@ -11,11 +11,11 @@ pengembangan Windows pada 17–22 Desember 2026; lingkungan lain dapat berbeda.
 | Unit domain | Aturan murni: tanggal/garansi, pengingat, validasi, nama berkas, cursor | `cargo test -p keepsafe-domain` |
 | Unit aplikasi | Validasi use case, harga, LIKE escaping, util | `cargo test -p keepsafe-application` |
 | Unit infrastruktur | Rate limit (in-memory, hash bucket PostgreSQL), scanner builtin/ClamAV tak terjangkau, storage lokal, adapter S3 terhadap MinIO (opsional via env), mailer file/Resend terhadap server HTTP tiruan, keamanan | `cargo test -p keepsafe-infra` |
-| Integrasi API | Router Axum + PostgreSQL nyata + storage lokal + mailer file + worker, alur keamanan & privasi end-to-end, bucket rate limit bersama dua instance API, tugas retensi | `apps/api/tests/api.rs` |
+| Integrasi API | Router Axum + PostgreSQL nyata + storage lokal + mailer file + worker, alur keamanan & privasi end-to-end, bucket rate limit bersama dua instance API, tugas retensi | `backend/apps/api/tests/api/` |
 | Frontend unit | Format tanggal/harga, label status | `vitest` |
 | Frontend statis | Tipe + Svelte + a11y dasar | `svelte-check` |
 | Build | Build produksi adapter-node dan CSP | `npm run build`, `node build` |
-| E2E peramban | Hidrasi, header keamanan, tanpa galat konsol/CSP, formulir auth, redirect `/app`, 404, overflow mobile | Playwright (`apps/web/e2e`, `npm run test:e2e`) dengan Edge lokal |
+| E2E peramban | Hidrasi, header keamanan, tanpa galat konsol/CSP, formulir auth, redirect `/app`, 404, overflow mobile | Playwright (`frontend/e2e`, `npm run test:e2e`) dengan Edge lokal |
 | Smoke peramban manual | Alur pengguna nyata lintas halaman | Edge via browser tool |
 | Smoke HTTP | 96 pemeriksaan end-to-end terhadap API + worker + build preview, lalu terhadap stack Compose | `scripts/smoke.mjs` (lihat §6) |
 | Kontrak OpenAPI | Path + metode `docs/openapi.yaml` harus sama dengan router Axum | `node scripts/check-openapi.mjs` (tanpa dependensi) |
@@ -44,6 +44,7 @@ pengembangan Windows pada 17–22 Desember 2026; lingkungan lain dapat berbeda.
 
 ```bash
 # Rust
+cd backend
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 TEST_DATABASE_URL=postgres://keepsafe:keepsafe@127.0.0.1:55432/keepsafe \
@@ -56,7 +57,7 @@ TEST_S3_REGION=us-east-1 \
   cargo test -p keepsafe-infra s3_storage_roundtrip -- --nocapture
 
 # Frontend
-cd apps/web
+cd ../frontend
 npm ci
 npm run check
 npm test
@@ -86,7 +87,7 @@ docker compose -f infra/deploy/compose.prod.yaml config --quiet
 | Integrasi `postgres_rate_limiter_enforces_limit_under_concurrency` | **Lulus** — 40 panggilan `PostgresRateLimiter::check` serentak dengan batas 5 → `allowed=5`, `denied=35`, `Retry-After` 1–900 dtk, selesai 1,33 dtk (rata-rata ~33 ms per panggilan; build *debug*, pool 20, PostgreSQL lokal di container). Ini uji kebenaran konkurensi, **bukan** uji beban/throughput produksi |
 | Integrasi `scanner_outage_fails_closed_and_never_serves_the_file` | **Lulus** — `SCANNER_MODE=clamav` diarahkan ke `127.0.0.1:1` (tak terjangkau): unggah PDF diterima `202 scanning`, worker mengulang lalu dead-letter, berkas menjadi `failed`/`scan_unavailable`, unduhan `409 file_not_available`, tidak ada objek `clean/` |
 | `node scripts/check-openapi.mjs` | **Lulus** — 40 operasi di 28 path pada `docs/openapi.yaml` cocok dengan 40 operasi router Axum (`OpenAPI contract OK`) |
-| Playwright E2E (`npm run test:e2e`) terhadap stack Compose terpisah, 23 Des 2026 | **33/33 lulus** — 11 skenario di Edge, Firefox, dan WebKit: 9 skenario publik, audit axe WCAG 2.x A/AA halaman publik, dan satu alur penuh (daftar, verifikasi, garansi, pengingat, unggah+pindai+unduh, ekspor ZIP, hapus akun) dengan axe di tiap halaman |
+| Playwright E2E (`npm run test:e2e`) terhadap stack Compose terpisah, 23 Des 2026 | **36/36 lulus** — 12 skenario di Edge, Firefox, dan WebKit: 9 skenario publik, audit axe WCAG 2.x A/AA halaman publik, dan satu alur penuh (daftar, verifikasi, garansi, pengingat, unggah+pindai+unduh, ekspor ZIP, hapus akun) dengan axe di tiap halaman, mode terang dan gelap |
 | `node scripts/restore-drill.mjs` (22 Des 2026, stack Compose lokal) | **Lulus** — run pertama: `pg_dump -Fc` 51.606 byte, 16 tabel / 113 baris, 2 objek, 15,4 dtk; run ulang setelah rebuild image + smoke: dump 55.777 byte, 16 tabel / 182 baris, 4 objek, 14,8 dtk. Keduanya 0 selisih baris & manifes SHA-256 identik; database & volume sementara dibersihkan. **Bukan** bukti backup penyedia/PITR/off-site |
 | Validasi YAML workflow CI (`ci.yml`, `nightly.yml`, `codeql.yml`) dengan PyYAML | Valid — `ci.yml` 7 job (termasuk `contract`), `nightly.yml` 1 job (compose + smoke + restore drill + Playwright), `codeql.yml` 1 job (javascript-typescript; SHA action dipin). **Belum dieksekusi di GitHub Actions** |
 | `cargo test -p keepsafe-infra s3_storage_roundtrip` dengan `TEST_S3_*` ke MinIO lokal (`bitnamilegacy/minio`, `http://127.0.0.1:19000`) | **Lulus** — put/get/list/delete idempoten pada bucket privat, prefix `clean/` tidak membocorkan `quarantine/`, GET objek & listing tanpa kredensial ditolak (401/403/404), bucket salah → error (fail-closed). Tanpa env `TEST_S3_*` uji ini mencetak `SKIP` dan lulus |
@@ -95,7 +96,7 @@ docker compose -f infra/deploy/compose.prod.yaml config --quiet
 | Integrasi `retention_job_prunes_aged_rows_and_keeps_active_ones` | **Lulus** — sesi, token, idempotency key, outbox (selesai/dead), audit, metadata ekspor, permintaan penghapusan, dan bucket rate limit yang melewati jendela retensi dihapus; baris aktif/terbuka/terbaru tetap |
 | `npm audit` (penuh) | 0 kerentanan setelah upgrade SvelteKit 3.6.0 + adapter-node 6 + Vite 8 + TypeScript 6 (22 Des 2026) |
 | `npm run check` | **0 error, 0 warning** |
-| `npm test` | **19 lulus** di 2 berkas (`format.test.ts`, `labels.test.ts`) |
+| `npm test` | **21 lulus** di 3 berkas (`format.test.ts`, `labels.test.ts`, `upload.test.ts`) |
 | `npm run build` | Berhasil (adapter-node) |
 | `node build` pada :4174 | 200; CSP dengan nonce; tanpa `Access-Control-Allow-Origin`; `X-Frame-Options: DENY`; `Cache-Control: private, no-store` |
 | Smoke HTTP end-to-end | **96/96 pemeriksaan lulus** |
@@ -126,7 +127,7 @@ dengan smoke 96/96 + E2E 8/8 + latihan restore.
 
 ### Cakupan suite integrasi API
 
-`apps/api/tests/api.rs` menjalankan alur nyata terhadap PostgreSQL:
+`backend/apps/api/tests/api/` menjalankan alur nyata terhadap PostgreSQL:
 
 - health & selubung galat; CSRF (tanpa Origin, Origin salah, cross-site,
   `no-cors`);
@@ -202,14 +203,14 @@ Legenda: ✅ diuji dan lulus; 🟡 sebagian/implisit; ⬜ belum.
   penambahan garansi, unggah PDF via XHR, kunjungan semua halaman privat,
   penandaan pengingat. Tidak ada galat konsol dan tidak ada pelanggaran CSP.
 
-- **E2E Playwright** (`apps/web/e2e/public.spec.ts`, 22 Des 2026): 8 tes
+- **E2E Playwright** (`frontend/e2e/public.spec.ts`, 22 Des 2026): 8 tes
   lulus (14,0 dtk setelah rebuild image; 21,3 dtk pada run pertama) terhadap
   stack Compose `http://localhost:8088` memakai Edge
   lokal (`channel: 'msedge'`, tanpa mengunduh browser). Cakupan: landing
   terhidrasi + header keamanan + 0 galat konsol/CSP + tidak overflow di 390 px;
   halaman hukum; form login/daftar/lupa sandi + tautan hukum; validasi
   konfirmasi kata sandi; pesan galat login generik; redirect `/app/*` ke login
-  dengan `next` dipertahankan; halaman 404. Jalankan: `cd apps/web && npm run
+  dengan `next` dipertahankan; halaman 404. Jalankan: `cd frontend && npm run
   test:e2e` (override `E2E_BASE_URL`, `E2E_CHANNEL`). Hasil di atas dari
   versi lama; spec kini berisi 11 skenario di tiga peramban (lihat §4).
 - **Latihan restore** (`scripts/restore-drill.mjs`, 22 Des 2026, stack Compose
@@ -224,7 +225,7 @@ Legenda: ✅ diuji dan lulus; 🟡 sebagian/implisit; ⬜ belum.
   (default `%TEMP%\keepsafe-restore-drill`).
 - **Kontrak OpenAPI** (`scripts/check-openapi.mjs`): membandingkan path +
   metode di `docs/openapi.yaml` dengan panggilan `.route(` di
-  `apps/api/src/lib.rs`; hasil 22 Des 2026: 40 operasi di 28 path cocok. Skrip
+  `backend/apps/api/src/lib.rs`; hasil 22 Des 2026: 40 operasi di 28 path cocok. Skrip
   juga memastikan setiap operasi punya blok `responses`. Belum memvalidasi
   skema request/response terhadap implementasi.
 

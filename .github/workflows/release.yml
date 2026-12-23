@@ -20,7 +20,10 @@ jobs:
       id-token: write
     strategy:
       matrix:
-        service: [api, worker, web]
+        include:
+          - { service: api, context: backend }
+          - { service: worker, context: backend }
+          - { service: web, context: frontend }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -36,8 +39,9 @@ jobs:
         id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: .
-          file: infra/docker/${{ matrix.service }}.Dockerfile
+          context: ${{ matrix.context }}
+          # Dockerfile frontend hanya punya satu hasil akhir, tanpa nama target.
+          target: ${{ matrix.context == 'backend' && matrix.service || '' }}
           push: true
           provenance: mode=max
           sbom: true

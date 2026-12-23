@@ -14,14 +14,14 @@ dijalankan siapa pun tanpa layanan berbayar.
 ## Keputusan
 
 1. **Satu workspace Cargo modular** dengan arah ketergantungan
-   `apps/* → infra → application → domain`. `domain` murni tanpa I/O;
+   `backend/apps/* → infra → application → domain`. `domain` murni tanpa I/O;
    `application` memegang use case dan mendefinisikan *port* (storage, scanner,
-   mailer, hasher, rate limiter); `infra` menyediakan adapter; `apps/api` dan
-   `apps/worker` hanya merangkai.
+   mailer, hasher, rate limiter); `infra` menyediakan adapter; `backend/apps/api` dan
+   `backend/apps/worker` hanya merangkai.
 2. **Dua proses dari satu basis kode:** `keepsafe-api` (HTTP) dan
    `keepsafe-worker` (outbox, pengingat, rekonsiliasi). Keduanya berbagi crate
    `application` sehingga aturan tidak terduplikasi.
-3. **Frontend SvelteKit terpisah** (`apps/web`, adapter-node) yang berbicara ke
+3. **Frontend SvelteKit terpisah** (`frontend`, adapter-node) yang berbicara ke
    API lewat HTTP internal. Reverse proxy (Caddy) menyajikan semuanya dari
    **satu origin publik**: `/api/v1/*` → API, path lain → web.
 4. **Tanpa CORS.** Karena browser hanya memanggil origin yang sama, CORS

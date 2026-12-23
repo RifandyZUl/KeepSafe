@@ -85,18 +85,24 @@ Detail lengkap: [docs/architecture.md](docs/architecture.md).
 
 ```
 keepsafe/
-├── apps/
-│   ├── api/                 # keepsafe-api — HTTP API Axum (bin + lib), tests/api.rs (integrasi)
-│   ├── worker/              # keepsafe-worker — proses latar belakang
-│   └── web/                 # keepsafe-web — SvelteKit + Tailwind + adapter-node; e2e/ (Playwright)
-├── crates/
-│   ├── domain/              # aturan murni: validasi, status garansi, pengingat, nama berkas
-│   ├── application/         # use case, DTO, port, error, pekerjaan worker
-│   └── infra/               # PostgreSQL, Argon2id, storage lokal/S3, scanner, mailer, rate limit (memory + PostgreSQL)
-├── migrations/              # 0001_init.sql, 0002_rate_limit_buckets.sql (forward-only)
-├── infra/
-│   ├── docker/              # Dockerfile api, worker, web (multi-stage, non-root)
-│   └── deploy/              # Caddyfile + compose.prod.yaml (referensi)
+├── backend/                 # Rust (workspace Cargo); jalankan perintah cargo dari sini
+│   ├── apps/
+│   │   ├── api/             # keepsafe-api — HTTP API Axum; tests/api/ (integrasi per topik)
+│   │   └── worker/          # keepsafe-worker — proses latar belakang
+│   ├── crates/
+│   │   ├── domain/          # aturan murni: validasi, status garansi, pengingat, nama berkas
+│   │   ├── application/     # use case, DTO, port, error; src/worker/ (satu modul per pekerjaan)
+│   │   └── infra/           # PostgreSQL, Argon2id, storage lokal/S3, scanner, mailer, rate limit
+│   ├── migrations/          # SQL forward-only
+│   └── Dockerfile           # target `api` dan `worker`
+├── frontend/                # SvelteKit + Tailwind; jalankan perintah npm dari sini
+│   ├── src/
+│   │   ├── routes/          # halaman: (site) publik, (auth) masuk/daftar, (app) area pengguna
+│   │   ├── lib/             # klien API, format, label, unggah; components/ dipakai lintas halaman
+│   │   └── app.css          # token warna terang/gelap dan kelas komponen
+│   ├── e2e/                 # Playwright
+│   └── Dockerfile
+├── infra/deploy/            # Caddyfile + compose.prod.yaml (referensi)
 ├── docs/                    # OpenAPI, arsitektur, ADR, threat model, runbook, dll.
 ├── scripts/
 │   ├── smoke.mjs            # smoke test HTTP end-to-end terhadap stack lokal
@@ -107,14 +113,13 @@ keepsafe/
 │   └── restore-drill.mjs    # latihan restore PostgreSQL + volume storage (Docker Compose lokal)
 ├── .github/workflows/       # ci.yml (7 job), nightly.yml, codeql.yml, release.yml (belum dieksekusi)
 ├── compose.yaml             # stack lokal single-host (Postgres, ClamAV, api, worker, web, Caddy)
-├── .env.example
-└── Cargo.toml
+└── .env.example
 ```
 
 ### Menjalankan E2E Playwright
 
 Dengan stack Compose atau preview yang sudah berjalan di `http://localhost:8088`
-(default), dari `apps/web`:
+(default), dari `frontend`:
 
 ```bash
 npm run test:e2e
@@ -176,11 +181,12 @@ verifikasi/reset ditulis ke volume `mail-data` (driver `file`), bukan dikirim su
 3. Jalankan API (menjalankan migrasi bila `RUN_MIGRATIONS=true`):
 
    ```bash
-   set -a; . ./.env; set +a      # PowerShell: muat variabel dari .env secara manual
+   cd backend
+   set -a; . ../.env; set +a     # PowerShell: muat variabel dari .env secara manual
    cargo run -p keepsafe-api
    ```
 
-4. Jalankan worker di terminal lain (dengan variabel lingkungan yang sama):
+4. Jalankan worker di terminal lain (juga dari `backend`, dengan variabel yang sama):
 
    ```bash
    cargo run -p keepsafe-worker
@@ -189,7 +195,7 @@ verifikasi/reset ditulis ke volume `mail-data` (driver `file`), bukan dikirim su
 5. Jalankan frontend:
 
    ```bash
-   cd apps/web
+   cd frontend
    npm ci
    npm run dev        # http://localhost:5173, proxy /api/v1 → http://127.0.0.1:8080
    ```
@@ -242,10 +248,10 @@ Yang **sudah dijalankan dan lulus** pada repositori ini:
 | Unit `mail::tests` (Resend) | **3 lulus** terhadap server HTTP tiruan lokal (payload + bearer, galat tanpa membocorkan body penyedia, endpoint tak terjangkau) |
 | Integrasi bucket rate limit bersama PostgreSQL (dua instance API) + tugas retensi | **lulus** — kuota dibagi lintas instance, hanya hash tersimpan, `429` + `Retry-After`; baris lewat retensi dihapus, baris aktif tetap |
 | `npm audit` (penuh) | 0 kerentanan (SvelteKit 3.6.0, Vite 8, TypeScript 6) |
-| `npm run check` (di `apps/web`) | 0 error, 0 warning |
-| `npm test` (di `apps/web`) | 19 lulus (2 berkas) |
+| `npm run check` (di `frontend`) | 0 error, 0 warning |
+| `npm test` (di `frontend`) | 21 lulus (3 berkas) |
 | `npm run build` + `node build` | build produksi berhasil, CSP ketat aktif |
-| `npm run test:e2e` terhadap stack Compose lokal (23 Des 2026) | **33/33 lulus** — 11 skenario di Edge, Firefox, dan WebKit, termasuk daftar → garansi → unggah → ekspor → hapus akun dan audit axe WCAG 2.x A/AA |
+| `npm run test:e2e` terhadap stack Compose lokal (23 Des 2026) | **36/36 lulus** — 12 skenario di Edge, Firefox, dan WebKit, termasuk daftar → garansi → unggah → ekspor → hapus akun dan audit axe WCAG 2.x A/AA di mode terang dan gelap |
 | `node scripts/fault-drill.mjs` (DB mati, storage tak terbaca, worker mati) | **16/16 lulus** |
 | `node scripts/load.mjs` (satu mesin lokal) | banjir login 50 klien ditolak 1.084 rps; baca turun dari 1.237 ke 170 rps saat banjir (18 rps sebelum rate limiter diperbaiki) |
 | `bash scripts/prod-rehearsal.sh` (`compose.prod.yaml`, HTTPS, layanan pengganti lokal) | smoke **96/96 lulus** |

@@ -30,7 +30,7 @@ jobs:
         with:
           node-version: 26
           cache: npm
-          cache-dependency-path: apps/web/package-lock.json
+          cache-dependency-path: frontend/package-lock.json
       - name: Build dan jalankan stack
         run: docker compose up -d --build
       - name: Tunggu kesiapan
@@ -58,12 +58,12 @@ jobs:
       - name: Latihan restore (PostgreSQL + volume storage)
         run: node scripts/restore-drill.mjs
       - name: Dependensi E2E
-        working-directory: apps/web
+        working-directory: frontend
         run: |
           npm ci --no-audit --no-fund
           npx playwright install --with-deps chromium firefox webkit
       - name: Playwright E2E
-        working-directory: apps/web
+        working-directory: frontend
         env:
           E2E_BASE_URL: http://localhost:8088
           E2E_CHANNEL: chromium
