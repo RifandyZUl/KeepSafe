@@ -1,5 +1,5 @@
 import { fail } from '@sveltejs/kit';
-import { apiRequest, fieldErrors } from '$lib/server/api';
+import { apiRequest, fieldErrors } from '#lib/server/api';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ url }) => {

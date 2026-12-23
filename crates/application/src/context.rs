@@ -5,7 +5,9 @@ use std::sync::Arc;
 use sqlx::PgPool;
 
 use crate::error::AppError;
-use crate::ports::{Mailer, MalwareScanner, ObjectStorage, PasswordHasher, RateLimiter};
+use crate::ports::{
+    BreachedPasswordChecker, Mailer, MalwareScanner, ObjectStorage, PasswordHasher, RateLimiter,
+};
 
 /// Application-facing subset of runtime settings.
 #[derive(Debug, Clone)]
@@ -34,6 +36,8 @@ pub struct Services {
     pub mailer: Arc<dyn Mailer>,
     pub hasher: Arc<dyn PasswordHasher>,
     pub rate_limiter: Arc<dyn RateLimiter>,
+    /// `None` when `HIBP_ENABLED=false`; the offline blocklist always applies.
+    pub breach_checker: Option<Arc<dyn BreachedPasswordChecker>>,
     pub config: Arc<AppConfig>,
 }
 
@@ -42,6 +46,29 @@ impl Services {
         let base = self.config.public_base_url.trim_end_matches('/');
         let path = path.trim_start_matches('/');
         format!("{base}/{path}")
+    }
+
+    /// Reject passwords found in a breach corpus. Fails open: an outage at the
+    /// provider must not block sign-up or account recovery.
+    pub async fn reject_breached_password(
+        &self,
+        field: &'static str,
+        password: &str,
+    ) -> Result<(), AppError> {
+        let Some(checker) = &self.breach_checker else {
+            return Ok(());
+        };
+        match checker.is_breached(password).await {
+            Ok(false) => Ok(()),
+            Ok(true) => Err(AppError::validation_one(
+                field,
+                "Kata sandi ini pernah muncul dalam kebocoran data. Gunakan frasa lain yang unik.",
+            )),
+            Err(error) => {
+                tracing::warn!(%error, "breached-password check skipped");
+                Ok(())
+            }
+        }
     }
 
     /// Enforce a named rate limit, mapping a denial to the public 429 error.

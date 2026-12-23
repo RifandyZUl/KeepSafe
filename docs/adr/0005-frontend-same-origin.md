@@ -26,7 +26,7 @@ adapter-node memungkinkan deployment container mandiri di belakang Caddy.
    apa pun (401, 5xx, timeout, API mati) dialihkan ke `/login?next=...`.
    `next` hanya diterima bila path relatif internal.
 5. **Logout** selalu `POST /logout` yang memanggil API dan menghapus cookie.
-6. **CSP ketat** dikonfigurasi di `svelte.config.js` dengan `mode: 'auto'`
+6. **CSP ketat** dikonfigurasi di `vite.config.ts` dengan `mode: 'auto'`
    (nonce/hash untuk skrip): `default-src 'self'`; `script-src 'self'`;
    `style-src 'self'`; `style-src-attr 'unsafe-inline'`;
    `img-src 'self' data:`; `font-src 'self' data:`; `connect-src 'self'`;
@@ -55,7 +55,7 @@ adapter-node memungkinkan deployment container mandiri di belakang Caddy.
 - Positif: diverifikasi di peramban nyata (Edge) bahwa halaman utama dan
   halaman privat terhidrasi tanpa pelanggaran CSP dan tanpa galat konsol; build
   `node build` mengirim CSP dengan nonce dan tanpa header CORS longgar.
-- Negatif: `svelte.config.js` harus mengetahui mode dev dengan benar; HTML
+- Negatif: `vite.config.ts` harus mengetahui mode dev dengan benar; HTML
   tidak boleh memuat skrip/gaya inline di luar mekanisme SvelteKit. Server
   SvelteKit harus dapat menjangkau API internal dan API harus mengenali origin
   publik (`ORIGIN`/`PUBLIC_BASE_URL` konsisten).

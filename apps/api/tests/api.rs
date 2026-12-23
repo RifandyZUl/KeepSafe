@@ -2659,3 +2659,228 @@ async fn retention_job_prunes_aged_rows_and_keeps_active_ones() {
     assert_eq!(bucket_count(old_bucket).await, 0);
     assert_eq!(bucket_count(fresh_bucket).await, 1);
 }
+
+/// SHA-1 of `BREACHED_PASSWORD`, split the way the range API splits it.
+const BREACHED_PASSWORD: &str = "frasa sandi yang sudah pernah bocor";
+const BREACHED_PREFIX: &str = "57401";
+const BREACHED_SUFFIX: &str = "983331E0A00A4FBA7AA69A7C1B7C51BFC32";
+
+#[tokio::test]
+async fn breached_passwords_are_rejected_and_provider_outage_fails_open() {
+    let Some(_) = database_url() else {
+        eprintln!(
+            "SKIP breached_passwords_are_rejected_and_provider_outage_fails_open: TEST_DATABASE_URL is not set"
+        );
+        return;
+    };
+    // Mock range API: knows one breached password and records every request.
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let log = seen.clone();
+    let mock = Router::new().fallback(move |uri: axum::http::Uri| {
+        log.lock().unwrap().push(uri.to_string());
+        async { format!("0000000000000000000000000000000000A:0\r\n{BREACHED_SUFFIX}:42\r\n") }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind mock");
+    let base_url = format!("http://{}", listener.local_addr().expect("addr"));
+    tokio::spawn(async move { axum::serve(listener, mock).await });
+    let t = build_test_app(256 * 1024, |settings| {
+        settings.hibp_base_url = Some(base_url);
+    })
+    .await;
+    let unique = Uuid::new_v4().simple().to_string();
+    let email = format!("hibp-{unique}@example.test");
+
+    let assert_rejected = |response: Resp, field: &str| {
+        assert_eq!(response.status, StatusCode::UNPROCESSABLE_ENTITY);
+        let issue = &response.body_json()["error"]["fields"][0];
+        assert_eq!(issue["field"], field);
+        assert!(issue["message"].as_str().unwrap().contains("kebocoran"));
+    };
+
+    // Register: rejected, no account; the provider only saw the 5-char prefix.
+    assert_rejected(
+        register(&t.app, &email, BREACHED_PASSWORD).await,
+        "password",
+    );
+    assert_eq!(mail_count(&t.mail_dir), 0);
+    assert_eq!(
+        *seen.lock().unwrap(),
+        vec![format!("/range/{BREACHED_PREFIX}")]
+    );
+
+    // Change password.
+    let (_, cookie) = create_user(&t, &email, PASSWORD_A).await;
+    let change = send(
+        &t.app,
+        Method::POST,
+        "/api/v1/auth/password/change",
+        Opts::new().cookie(&cookie).json(&json!({
+            "current_password": PASSWORD_A, "new_password": BREACHED_PASSWORD
+        })),
+    )
+    .await;
+    assert_rejected(change, "new_password");
+
+    // Reset: an unknown token never reaches the provider; a rejected password
+    // must not burn a valid token.
+    let reset = async |token: &str, password: &str| {
+        send(
+            &t.app,
+            Method::POST,
+            "/api/v1/auth/password/reset",
+            Opts::new().json(&json!({ "token": token, "new_password": password })),
+        )
+        .await
+    };
+    let lookups = seen.lock().unwrap().len();
+    let bogus = reset(&"0".repeat(64), BREACHED_PASSWORD).await;
+    assert_eq!(bogus.error_code(), "invalid_token");
+    assert_eq!(seen.lock().unwrap().len(), lookups);
+    let mails = mail_count(&t.mail_dir);
+    send(
+        &t.app,
+        Method::POST,
+        "/api/v1/auth/password/forgot",
+        Opts::new().json(&json!({ "email": email })),
+    )
+    .await;
+    assert_eq!(mail_count(&t.mail_dir), mails + 1);
+    let (_, token) = latest_mail_token(&t.mail_dir);
+    assert_rejected(reset(&token, BREACHED_PASSWORD).await, "new_password");
+    assert_eq!(
+        reset(&token, PASSWORD_A2).await.status,
+        StatusCode::NO_CONTENT
+    );
+
+    // Provider down: registration still works.
+    let down = build_test_app(256 * 1024, |settings| {
+        settings.hibp_base_url = Some("http://127.0.0.1:1".to_string());
+    })
+    .await;
+    let response = register(
+        &down.app,
+        &format!("hibp-down-{unique}@example.test"),
+        BREACHED_PASSWORD,
+    )
+    .await;
+    assert_eq!(response.status, StatusCode::ACCEPTED);
+}
+
+#[tokio::test]
+async fn upgrade_from_first_schema_keeps_existing_data_usable() {
+    let Some(url) = database_url() else {
+        eprintln!(
+            "SKIP upgrade_from_first_schema_keeps_existing_data_usable: TEST_DATABASE_URL is not set"
+        );
+        return;
+    };
+    let admin = db::connect(&url, 1).await.expect("connect admin");
+    let name = format!("keepsafe_upgrade_{}", Uuid::new_v4().simple());
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
+        .execute(&admin)
+        .await
+        .expect("create scratch database");
+    let (server, _) = url.rsplit_once('/').expect("database url has a path");
+    let old_url = format!("{server}/{name}");
+    let pool = db::connect(&old_url, 5).await.expect("connect scratch");
+
+    // Apply only the first released migration, exactly as an old install has it.
+    let base_dir = std::env::temp_dir().join(format!("keepsafe-upgrade-{}", Uuid::new_v4()));
+    let old_migrations = base_dir.join("migrations");
+    std::fs::create_dir_all(&old_migrations).expect("temp dir");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../migrations/0001_init.sql");
+    std::fs::copy(source, old_migrations.join("0001_init.sql")).expect("copy migration");
+    sqlx::migrate::Migrator::new(old_migrations)
+        .await
+        .expect("load old schema")
+        .run(&pool)
+        .await
+        .expect("apply old schema");
+
+    let mut settings = Settings::for_tests(old_url, &base_dir);
+    settings.rate_limit_driver = RateLimitDriver::Postgres;
+    let services = settings
+        .build_services(pool.clone())
+        .await
+        .expect("services");
+    let hash = services
+        .hasher
+        .hash(PASSWORD_A.to_string())
+        .await
+        .expect("hash");
+    let email = "pengguna-lama@example.test";
+    let user_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO users (email, password_hash, email_verified_at) VALUES ($1, $2, now()) RETURNING id",
+    )
+    .bind(email)
+    .bind(&hash)
+    .fetch_one(&pool)
+    .await
+    .expect("old user");
+    sqlx::query(
+        "WITH item AS (INSERT INTO items (owner_user_id, name, price, purchased_on) \
+             VALUES ($1, 'Kulkas lama', 4500000.50, '2025-01-31') RETURNING id), \
+         file AS (INSERT INTO file_objects (owner_user_id, object_key, quarantine_key, status) \
+             VALUES ($1, 'clean/lama', 'quarantine/lama', 'available') RETURNING id), \
+         doc AS (INSERT INTO documents (owner_user_id, title, category, item_id, file_id) \
+             SELECT $1, 'Nota lama', 'receipt', item.id, file.id FROM item, file RETURNING id), \
+         warranty AS (INSERT INTO warranties (owner_user_id, item_id, end_date) \
+             SELECT $1, item.id, '2027-01-31' FROM item RETURNING id), \
+         link AS (INSERT INTO warranty_documents (warranty_id, document_id, owner_user_id) \
+             SELECT warranty.id, doc.id, $1 FROM warranty, doc) \
+         INSERT INTO reminders (owner_user_id, warranty_id, offset_days, scheduled_for) \
+             SELECT $1, warranty.id, 30, '2027-01-01' FROM warranty",
+    )
+    .bind(user_id)
+    .execute(&pool)
+    .await
+    .expect("old data");
+
+    // Upgrade, then run it again: re-applying must be a no-op.
+    db::migrate(&pool).await.expect("upgrade");
+    db::migrate(&pool).await.expect("re-run is idempotent");
+
+    // The current code serves the old data (login also uses the new
+    // `rate_limit_buckets` table).
+    let app = router(AppState::from_settings(&settings, services));
+    let response = login(&app, email, PASSWORD_A).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.json);
+    let cookie = response.set_cookie().expect("cookie");
+    let items = send(
+        &app,
+        Method::GET,
+        "/api/v1/items",
+        Opts::new().cookie(&cookie),
+    )
+    .await;
+    assert_eq!(items.body_json()["items"][0]["name"], "Kulkas lama");
+    assert_eq!(items.body_json()["items"][0]["price"], "4500000.50");
+    assert_eq!(items.body_json()["items"][0]["purchased_on"], "2025-01-31");
+    for table in [
+        "documents",
+        "warranties",
+        "warranty_documents",
+        "reminders",
+        "file_objects",
+    ] {
+        let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT count(*) FROM {table} WHERE owner_user_id = $1"
+        )))
+        .bind(user_id)
+        .fetch_one(&pool)
+        .await
+        .expect("count");
+        assert_eq!(count, 1, "{table}");
+    }
+
+    pool.close().await;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "DROP DATABASE {name} WITH (FORCE)"
+    )))
+    .execute(&admin)
+    .await
+    .expect("drop scratch database");
+    let _ = std::fs::remove_dir_all(&base_dir);
+}

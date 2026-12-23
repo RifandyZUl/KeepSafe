@@ -122,6 +122,8 @@ pub struct Settings {
     pub storage: StorageSettings,
     pub scanner: ScannerSettings,
     pub mail: MailSettings,
+    /// Have I Been Pwned range API base URL; `None` disables the lookup.
+    pub hibp_base_url: Option<String>,
     /// Rate limiter backend (`RATE_LIMIT_DRIVER`). Production requires
     /// `postgres` so limits hold across multiple API instances.
     pub rate_limit_driver: RateLimitDriver,
@@ -157,6 +159,7 @@ impl std::fmt::Debug for Settings {
             .field("storage", &format_args!("{}", self.storage.driver()))
             .field("scanner", &format_args!("{}", self.scanner.mode()))
             .field("mail", &self.mail)
+            .field("hibp_base_url", &self.hibp_base_url)
             .field("rate_limit_driver", &self.rate_limit_driver.name())
             .finish()
     }
@@ -314,6 +317,10 @@ impl Settings {
             _ => return Err("MAIL_DRIVER harus 'file' atau 'resend'".to_string()),
         };
 
+        let hibp_base_url = env_bool("HIBP_ENABLED", app_env == "production")?.then(|| {
+            env_opt("HIBP_BASE_URL").unwrap_or_else(|| "https://api.pwnedpasswords.com".to_string())
+        });
+
         let rate_limit_driver = match env_opt("RATE_LIMIT_DRIVER")
             .unwrap_or_else(|| "memory".to_string())
             .to_lowercase()
@@ -354,6 +361,7 @@ impl Settings {
             storage,
             scanner,
             mail,
+            hibp_base_url,
             rate_limit_driver,
             audit_retention_days,
             export_metadata_retention_days,
@@ -470,6 +478,7 @@ impl Settings {
             mail: MailSettings::File {
                 dir: base_dir.join("mail"),
             },
+            hibp_base_url: None,
             rate_limit_driver: RateLimitDriver::Memory,
             audit_retention_days: 90,
             export_metadata_retention_days: 90,
@@ -503,6 +512,16 @@ impl Settings {
                     ))
                 }
             };
+        let breach_checker = match &self.hibp_base_url {
+            Some(base_url) => {
+                let checker = crate::breach::HibpChecker::new(base_url)?;
+                Some(std::sync::Arc::new(checker)
+                    as std::sync::Arc<
+                        dyn keepsafe_application::ports::BreachedPasswordChecker,
+                    >)
+            }
+            None => None,
+        };
         Ok(Services {
             pool,
             storage,
@@ -510,6 +529,7 @@ impl Settings {
             mailer,
             hasher,
             rate_limiter,
+            breach_checker,
             config: std::sync::Arc::new(self.app_config()),
         })
     }

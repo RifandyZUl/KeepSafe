@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Icon from '$lib/components/Icon.svelte';
+  import Icon from '#lib/components/Icon.svelte';
 
   const steps = [
     {
@@ -175,7 +175,7 @@
             <span class="grid h-11 w-11 place-items-center rounded-xl bg-forest-soft text-forest">
               <Icon name={step.icon} size={21} />
             </span>
-            <span class="font-display text-3xl italic text-line-strong">{step.n}</span>
+            <span class="font-display text-3xl italic text-ink-faint">{step.n}</span>
           </div>
           <h3 class="mt-5 text-xl">{step.title}</h3>
           <p class="mt-2 text-[0.94rem] leading-relaxed text-ink-soft">{step.body}</p>

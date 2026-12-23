@@ -1,6 +1,6 @@
 <script lang="ts">
-  import Brand from '$lib/components/Brand.svelte';
-  import Icon from '$lib/components/Icon.svelte';
+  import Brand from '#lib/components/Brand.svelte';
+  import Icon from '#lib/components/Icon.svelte';
 
   let { children } = $props();
 </script>

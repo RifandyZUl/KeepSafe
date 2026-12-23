@@ -101,8 +101,11 @@ keepsafe/
 ├── scripts/
 │   ├── smoke.mjs            # smoke test HTTP end-to-end terhadap stack lokal
 │   ├── check-openapi.mjs    # kontrak OpenAPI ↔ router Axum (tanpa dependensi)
+│   ├── fault-drill.mjs      # uji gangguan DB, storage, worker (pakai stack terpisah)
+│   ├── load.mjs             # ukur beban rate limiter dan dampaknya ke pool DB
+│   ├── prod-rehearsal.sh    # gladi compose.prod.yaml dengan pengganti lokal
 │   └── restore-drill.mjs    # latihan restore PostgreSQL + volume storage (Docker Compose lokal)
-├── .github/workflows/       # ci.yml, nightly.yml, codeql.yml (belum dieksekusi di GitHub)
+├── .github/workflows/       # ci.yml (7 job), nightly.yml, codeql.yml, release.yml (belum dieksekusi)
 ├── compose.yaml             # stack lokal single-host (Postgres, ClamAV, api, worker, web, Caddy)
 ├── .env.example
 └── Cargo.toml
@@ -234,15 +237,18 @@ Yang **sudah dijalankan dan lulus** pada repositori ini:
 |---|---|
 | `cargo fmt --all -- --check` | bersih |
 | `cargo clippy --workspace --all-targets -- -D warnings` | bersih |
-| `cargo test --workspace` (dengan PostgreSQL uji; 22 Des 2026) | **58 lulus, 0 gagal** (domain 21, application 6, infra 18, api lib 6, integrasi API 7) — termasuk uji konkurensi rate limiter PostgreSQL (40 panggilan serentak, batas 5 → 5 diizinkan/35 ditolak, 1,33 dtk, debug build) dan uji scanner mati fail-closed (retry → dead-letter → `failed`/`scan_unavailable`, unduhan 409, tanpa objek `clean/`) |
+| `cargo test --workspace` (dengan PostgreSQL uji; 22 Des 2026) | **61 lulus, 0 gagal** (domain 21, application 6, infra 19, api lib 6, integrasi API 9) — termasuk kata sandi bocor (HIBP tiruan), upgrade dari skema 0001 berisi data, uji konkurensi rate limiter PostgreSQL (40 panggilan serentak, batas 5 → 5 diizinkan/35 ditolak, 1,33 dtk, debug build) dan uji scanner mati fail-closed (retry → dead-letter → `failed`/`scan_unavailable`, unduhan 409, tanpa objek `clean/`) |
 | `cargo test -p keepsafe-infra s3_storage_roundtrip` terhadap MinIO lokal (`TEST_S3_*` diisi) | **lulus** — put/get/list/delete idempoten, prefix terpisah, GET objek & listing tanpa kredensial ditolak, bucket salah → error (fail-closed) |
 | Unit `mail::tests` (Resend) | **3 lulus** terhadap server HTTP tiruan lokal (payload + bearer, galat tanpa membocorkan body penyedia, endpoint tak terjangkau) |
 | Integrasi bucket rate limit bersama PostgreSQL (dua instance API) + tugas retensi | **lulus** — kuota dibagi lintas instance, hanya hash tersimpan, `429` + `Retry-After`; baris lewat retensi dihapus, baris aktif tetap |
-| `npm audit --omit=dev --audit-level=high` | 0 kerentanan runtime; audit penuh masih 1 high + 2 low dari SvelteKit 2.x (lihat catatan di bawah) |
+| `npm audit` (penuh) | 0 kerentanan (SvelteKit 3.6.0, Vite 8, TypeScript 6) |
 | `npm run check` (di `apps/web`) | 0 error, 0 warning |
 | `npm test` (di `apps/web`) | 19 lulus (2 berkas) |
 | `npm run build` + `node build` | build produksi berhasil, CSP ketat aktif |
-| `npm run test:e2e` (Playwright, 8 tes, Edge lokal) terhadap stack Compose `http://localhost:8088` | **8 lulus** (14,0 dtk setelah rebuild image; 21,3 dtk pada run pertama) — landing terhidrasi + header keamanan + 0 galat konsol, tanpa overflow horizontal di 390 px, halaman hukum + login `noindex`, formulir auth + tautan hukum, validasi konfirmasi kata sandi, galat login generik, redirect `/app/*` → login dengan `next`, halaman 404 |
+| `npm run test:e2e` terhadap stack Compose lokal (23 Des 2026) | **33/33 lulus** — 11 skenario di Edge, Firefox, dan WebKit, termasuk daftar → garansi → unggah → ekspor → hapus akun dan audit axe WCAG 2.x A/AA |
+| `node scripts/fault-drill.mjs` (DB mati, storage tak terbaca, worker mati) | **16/16 lulus** |
+| `node scripts/load.mjs` (satu mesin lokal) | banjir login 50 klien ditolak 1.084 rps; baca turun dari 1.237 ke 170 rps saat banjir (18 rps sebelum rate limiter diperbaiki) |
+| `bash scripts/prod-rehearsal.sh` (`compose.prod.yaml`, HTTPS, layanan pengganti lokal) | smoke **96/96 lulus** |
 | `node scripts/check-openapi.mjs` | **lulus** — 40 operasi di 28 path `docs/openapi.yaml` cocok dengan router Axum (40 operasi); setiap operasi punya `responses` |
 | `node scripts/restore-drill.mjs` (stack Compose lokal, 22 Des 2026) | **lulus** — run ulang final: `pg_dump -Fc` 55.777 byte; restore ke DB sementara: 16 tabel/182 baris cocok; 4 objek storage disalin ke volume sementara dengan manifes SHA-256 identik; 14,8 dtk (run pertama 113 baris/2 objek, 15,4 dtk); sumber daya sementara dibersihkan. Ini latihan lokal satu host, bukan bukti RPO/RTO produksi |
 | Uji asap end-to-end via peramban + HTTP terhadap API/worker nyata dan build frontend (`vite preview`) | 96/96 pemeriksaan lulus; semua halaman yang dikunjungi terhidrasi tanpa pelanggaran CSP di konsol peramban |
@@ -250,7 +256,10 @@ Yang **sudah dijalankan dan lulus** pada repositori ini:
 | `docker compose -f compose.yaml config --quiet` dan varian produksi | sintaks valid |
 | `docker compose up --build` (stack lokal: Postgres 18, ClamAV, API, worker, web, Caddy) | semua image ter-build; 6 layanan sehat; `GET /` dan `/api/v1/health/ready` → 200 |
 | `node scripts/smoke.mjs` terhadap stack Compose di `http://localhost:8088` | **96/96 pemeriksaan lulus** (21 Des; diulang 22 Des setelah rebuild image api/worker dengan perbaikan `prune_stale` → **96/96 lulus** lagi); EICAR di dalam PDF ditolak (`rejected`/`malware_detected`) oleh ClamAV sungguhan |
-| Validasi YAML `.github/workflows/{ci,nightly,codeql}.yml` (PyYAML) + `gitleaks dir` lokal | YAML valid (7 job CI + nightly compose + CodeQL JS/TS); gitleaks 0 temuan pada salinan sumber 148 berkas (22 Des 2026). **Belum dieksekusi di GitHub Actions** |
+| GitHub Actions — CI (`.github/workflows/ci.yml`, run `51005230049`, 22 Des 2026) | **7/7 job hijau** — gitleaks, Rust (fmt, clippy, 58 tes dengan PostgreSQL), Web (check, 19 unit test, build), Dependensi (`cargo audit` 0 kerentanan + 1 peringatan `unmaintained` chrono; `npm audit --omit=dev` bersih; audit penuh saat itu informatif), Kontrak OpenAPI, Compose config, dan Image (build api/worker/web, Trivy CRITICAL/HIGH bersih, SBOM CycloneDX terunggah) |
+| GitHub Actions — CodeQL (`.github/workflows/codeql.yml`) | **hijau** (javascript-typescript, `security-extended`, action dipin ke commit SHA); backend Rust belum dianalisis |
+| GitHub Actions — Nightly manual (`.github/workflows/nightly.yml`, run `51007240053`, 22 Des 2026) | **hijau** — build + up stack, smoke Compose **96/96**, latihan restore **16 tabel / 67 baris + 2 objek SHA-256 identik** dalam 3,1 dtk, Playwright **8/8 lulus** dengan Chromium |
+| Validasi YAML `.github/workflows/{ci,nightly,codeql}.yml` (PyYAML) + `gitleaks dir` lokal | YAML valid (7 job CI + nightly compose + CodeQL JS/TS); gitleaks 0 temuan pada salinan sumber 148 berkas (22 Des 2026). Job gitleaks di GitHub Actions juga hijau |
 
 Smoke HTTP end-to-end dapat dijalankan ulang dengan `node scripts/smoke.mjs` terhadap stack lokal.
 Default-nya mengarah ke `http://localhost:4173` (`npm run preview`); untuk stack Compose gunakan
@@ -293,27 +302,15 @@ Default-nya mengarah ke `http://localhost:4173` (`npm run preview`); untuk stack
 Daftar berikut adalah pekerjaan yang **belum** selesai atau belum terbukti. Jangan
 menganggap proyek ini aman/patuh hanya karena tes otomatis lulus.
 
-1. **CI belum pernah dieksekusi di GitHub Actions** — workflow sudah diperluas
-   (`gitleaks` secret scan, `cargo audit` + `npm audit`, job `contract` OpenAPI,
-   build image api/worker/web, Trivy CRITICAL/HIGH, SBOM CycloneDX, action dipin
-   ke commit SHA, nightly smoke Compose + restore drill + Playwright, dan CodeQL
-   untuk frontend), tetapi baru diverifikasi sintaksnya (YAML valid) dan
-   perintah lokalnya — belum satu job pun berjalan di GitHub. `npm audit` penuh
-   masih melaporkan advisory SvelteKit 2.x yang perbaikannya hanya di SvelteKit 3
-   (Vite 8 + TypeScript 6/7) — upgrade perlu direncanakan.
-2. **Integrasi layanan produksi nyata** — adapter `s3` (AWS SDK) sudah diuji
-   terhadap MinIO lokal (roundtrip, prefix, akses anonim ditolak, bucket salah
-   gagal) dan `ResendMailer` diuji terhadap server HTTP tiruan lokal, tetapi
-   keduanya belum diuji terhadap penyedia cloud/API Resend sebenarnya; ClamAV
-   baru diuji sebagai daemon lokal di Compose (kapasitas, pembaruan signature,
-   dan pemantauan produksi belum). `compose.prod.yaml` belum dijalankan.
-3. **Rate limiter bersama belum diuji beban** — adapter PostgreSQL
-   (`RATE_LIMIT_DRIVER=postgres`, wajib di produksi; dipakai stack Compose
-   lokal) sudah diuji dengan dua instance API, bucket hanya menyimpan hash
-   SHA-256, dan 40 panggilan serentak dengan batas 5 menghasilkan tepat 5
-   diizinkan/35 ditolak (1,33 dtk, build debug). Itu uji kebenaran konkurensi;
-   throughput/latensi dan dampaknya ke pool DB di bawah beban produksi belum
-   diukur.
+1. **Workflow baru belum dieksekusi** — run GitHub Actions yang hijau (22 Des 2026)
+   berasal dari versi sebelum upgrade SvelteKit 3. `nightly.yml` versi baru (tiga
+   peramban, uji gangguan, beban, gladi produksi) dan `release.yml` (GHCR,
+   provenance SLSA, cosign) belum pernah berjalan.
+2. **Integrasi layanan produksi nyata** — `compose.prod.yaml` lulus gladi lokal
+   dengan pengganti S3 dan Resend, tetapi belum diuji terhadap S3 cloud, API Resend,
+   PostgreSQL terkelola, dan ClamAV produksi (kapasitas, pembaruan signature).
+3. **Beban baru diukur lokal** — ulangi `scripts/load.mjs` di staging dan tetapkan
+   SLO; angka satu mesin bukan kapasitas produksi.
 4. **Tanpa 24/7 / on-call** — belum ada rotasi petugas, alat paging, atau SLA. Jangan
    mengklaim dukungan 24/7.
 5. **Infrastruktur & rahasia** — belum ada IaC (Terraform/OpenTofu), manajemen rahasia,
@@ -323,25 +320,15 @@ menganggap proyek ini aman/patuh hanya karena tes otomatis lulus.
 7. **Kepatuhan hukum** — Kebijakan Privasi, Ketentuan Penggunaan, DPA vendor, analisis
    UU PDP/PP 33/2026, dan kewajiban PSE perlu ditinjau penasihat hukum; kontak placeholder
    harus diganti; dasar pemrosesan & pemberitahuan kegagalan (3×24 jam) perlu pemilik.
-8. **Kesiapan operasi** — latihan restore lokal sudah lulus 22 Des 2026
-   (`scripts/restore-drill.mjs`: 16 tabel/182 baris + 4 objek SHA-256 identik
-   dalam 14,8 dtk), tetapi itu hanya `pg_dump` + salin volume di satu host:
-   backup penyedia/PITR/off-site, skenario mismatch DB↔objek, RPO ≤24 jam /
-   RTO ≤8 jam, uji beban, uji kaos/fault-injection (DB/storage mati), pemantauan
-   terpasang, dan halaman status belum ada.
-9. **Cakupan CI & E2E** — gitleaks, audit dependensi, build image + Trivy +
-   SBOM, kontrak OpenAPI (`scripts/check-openapi.mjs`, 40 operasi/28 path),
-   pinning SHA, nightly (smoke + restore + Playwright), dan CodeQL sudah ditulis
-   di workflow tetapi belum dieksekusi di GitHub Actions. E2E Playwright baru
-   mencakup 8 skenario halaman publik dengan Edge lokal; alur terautentikasi
-   (unggah, garansi, ekspor, hapus akun) dan peramban lain belum dicakup E2E.
-   DAST belum ada.
-10. **Blocklist kata sandi** — daftar offline kecil; disarankan menambah pemeriksaan
-    kata sandi bocor (mis. HIBP k-anonymity) di pendaftaran/reset.
-11. **Pengujian beban & aksesibilitas otomatis** — target latensi SLO belum diukur;
-    audit aksesibilitas otomatis (axe) dan uji keyboard manual belum diformalkan.
-    Scanner yang mati sudah diuji fail-closed end-to-end; DB/storage mati dan
-    konkurensi dua worker untuk pengingat/scan belum diuji.
+8. **Kesiapan operasi** — latihan restore lokal hanya `pg_dump` + salin volume di
+   satu host. Backup penyedia/PITR/off-site, skenario mismatch DB↔objek, bukti
+   RPO ≤24 jam / RTO ≤8 jam, pemantauan, alert, dan halaman status belum ada.
+9. **DAST** — ZAP baseline (pasif) sudah ditulis di `nightly.yml` tetapi belum pernah dijalankan;
+   pemindaian aktif dan terautentikasi belum ada. CodeQL baru mencakup frontend.
+10. **HIBP bersifat *fail-open*** — bila layanan tak terjangkau, hanya blocklist
+    offline yang berlaku. Penggunaannya perlu disebut di kebijakan privasi final.
+11. **Aksesibilitas manual** — audit axe otomatis lulus; uji keyboard dan pembaca
+    layar manual belum. Konkurensi dua worker untuk pengingat/scan belum diuji.
 12. **Retensi log aplikasi** — tabel PostgreSQL (sesi, token, idempotency key,
     outbox, audit, metadata ekspor/penghapusan, bucket rate limit) sudah
     dibersihkan otomatis oleh worker (start + tiap 6 jam, diuji terhadap

@@ -65,6 +65,8 @@ mengekspos API langsung ke internet atau memanggilnya dari origin lain.
 | `RESEND_API_KEY` | jika resend | — | Kunci API |
 | `MAIL_FROM` | jika resend | — | Pengirim terverifikasi |
 | `RESEND_BASE_URL` | tidak | `https://api.resend.com` | Dapat diganti untuk pengujian |
+| `HIBP_ENABLED` | tidak | `true` di produksi, `false` selain itu | Tolak kata sandi bocor lewat Have I Been Pwned (hanya 5 karakter pertama hash SHA-1 yang dikirim). Butuh egress HTTPS; bila gagal (batas 3 dtk) pemeriksaan dilewati dan dicatat di log |
+| `HIBP_BASE_URL` | tidak | `https://api.pwnedpasswords.com` | Dapat diganti untuk pengujian |
 | `RATE_LIMIT_DRIVER` | tidak | `memory` | `memory` (per proses; dev/single-instance) \| `postgres` (dibagi semua instance API lewat tabel `rate_limit_buckets`; **wajib di produksi**) |
 | `AUDIT_RETENTION_DAYS` | tidak | `90` | Umur maksimum `audit_events`; tugas retensi worker (7–3650) |
 | `EXPORT_METADATA_RETENTION_DAYS` | tidak | `90` | Umur metadata ekspor terminal; tugas retensi worker (7–3650) |
@@ -111,7 +113,8 @@ sampai siap. Email ditulis ke volume `mail-data` sebagai `.eml`.
 > keenam layanan sehat dan smoke 96/96 lulus terhadap `http://localhost:8088`,
 > termasuk pemindaian PDF dan penolakan EICAR oleh daemon ClamAV sungguhan.
 > Ini **bukan** bukti untuk kerangka produksi: `infra/deploy/compose.prod.yaml`
-> (S3, Resend, TLS, database terkelola) belum pernah dijalankan.
+> baru digladi dengan pengganti lokal (`bash scripts/prod-rehearsal.sh`, butuh
+> port 80/443), belum terhadap S3, Resend, dan database terkelola nyata.
 >
 > Catatan operasional yang ditemukan saat menjalankan pertama kali:
 >
@@ -224,7 +227,9 @@ semua pengguna terlihat dari IP proxy.
   batas laju dihitung bersama semua instance API; produksi menolak start bila
   driver bukan `postgres`. Setiap bucket hanya menyimpan hash SHA-256
   (`scope` + kunci) dan jendela waktu memakai jam database. Mode `memory` hanya
-  untuk dev/single-instance. Uji beban terhadap bucket bersama belum dilakukan.
+  untuk dev/single-instance. Bucket yang sudah penuh ditolak lewat pembacaan
+  saja, sehingga banjir dari satu sumber tidak menghabiskan pool (ukur dengan
+  `scripts/load.mjs`).
 - **Worker**: aman dijalankan lebih dari satu; klaim memakai
   `FOR UPDATE SKIP LOCKED`, pengingat memakai `FOR UPDATE OF r SKIP LOCKED`.
   Tugas retensi idempoten sehingga aman bila beberapa worker menjalankannya
@@ -242,9 +247,8 @@ semua pengguna terlihat dari IP proxy.
 - Jalankan `cargo fmt --check`, `clippy -D warnings`, test, dan build frontend
   di CI untuk setiap perubahan.
 - Tinjau advisory dependensi minimal mingguan; patch kritis segera. CI
-  menjalankan `cargo audit` (RustSec) dan `npm audit`; advisory SvelteKit 2.x
-  yang hanya diperbaiki di SvelteKit 3 masih tercatat sebagai utang teknis
-  (lihat [release-gates.md](release-gates.md)).
+  menjalankan `cargo audit` (RustSec) dan `npm audit`
+  (semua dependensi, memblokir pada high/critical).
 - Retensi dijalankan otomatis oleh worker (start + tiap 6 jam): sesi/token/
   idempotency kedaluwarsa, outbox selesai/dead-letter, `audit_events`, metadata
   ekspor & penghapusan terminal, dan bucket rate limit. Pantau log `retention`;
@@ -258,14 +262,12 @@ semua pengguna terlihat dari IP proxy.
 
 - IaC (Terraform/OpenTofu) dan provisioning otomatis.
 - Secret manager dan rotasi otomatis.
-- Provenance/signing image (mis. cosign/SLSA). Workflow CI sudah membangun image,
-  memindainya dengan Trivy, dan menghasilkan SBOM CycloneDX, tetapi workflow
-  tersebut belum pernah dieksekusi di GitHub Actions (lihat release-gates).
+- Bukti jalan untuk `.github/workflows/release.yml` (push ke GHCR, provenance
+  SLSA, SBOM, tanda tangan cosign keyless saat tag `v*`): belum pernah dieksekusi.
 - Konfigurasi metrik/alert/dasbor dan on-call.
 - Uji integrasi layanan terkelola nyata: S3 adapter sudah diuji terhadap MinIO
   lokal, Resend terhadap server tiruan lokal, ClamAV daemon lokal di Compose;
   belum terhadap cloud/penyedia sebenarnya.
 - Latihan restore terhadap backup penyedia/PITR/off-site (latihan lokal satu
-  host sudah lulus 22 Des 2026), uji beban (termasuk beban rate limiter
-  PostgreSQL), dan uji ketahanan DB/storage.
+  host sudah lulus 22 Des 2026) dan pengukuran beban di staging.
 - Review keamanan independen dan peninjauan hukum.

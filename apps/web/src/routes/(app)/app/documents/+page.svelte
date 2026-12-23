@@ -1,15 +1,15 @@
 <script lang="ts">
-  import Icon from '$lib/components/Icon.svelte';
-  import StatusBadge from '$lib/components/StatusBadge.svelte';
-  import DocumentUploader from '$lib/components/DocumentUploader.svelte';
-  import { formatBytes, formatDateOnly } from '$lib/format';
+  import Icon from '#lib/components/Icon.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import DocumentUploader from '#lib/components/DocumentUploader.svelte';
+  import { formatBytes, formatDateOnly } from '#lib/format';
   import {
     CATEGORY_LABELS,
     DOCUMENT_STATUS,
     categoryLabel,
     documentStatusInfo,
     scanResultLabel
-  } from '$lib/labels';
+  } from '#lib/labels';
   import type { PageData } from './$types';
 
   let { data }: { data: PageData } = $props();
@@ -70,7 +70,7 @@
             type="search"
             maxlength="100"
             placeholder="Contoh: nota laptop"
-            value={filters.search}
+            value={filters.search || null}
           />
         </div>
       </div>

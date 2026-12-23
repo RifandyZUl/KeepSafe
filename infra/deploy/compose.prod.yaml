@@ -52,6 +52,8 @@ x-rust-env: &rust-env
   MAIL_DRIVER: resend
   RESEND_API_KEY: ${RESEND_API_KEY:?set RESEND_API_KEY}
   MAIL_FROM: ${MAIL_FROM:?set MAIL_FROM to a verified sender}
+  # Breached-password lookup (k-anonymity; needs egress to api.pwnedpasswords.com).
+  HIBP_ENABLED: ${HIBP_ENABLED:-true}
   RATE_LIMIT_DRIVER: postgres
   AUDIT_RETENTION_DAYS: "${AUDIT_RETENTION_DAYS:-90}"
   EXPORT_METADATA_RETENTION_DAYS: "${EXPORT_METADATA_RETENTION_DAYS:-90}"

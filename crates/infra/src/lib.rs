@@ -4,6 +4,7 @@
 //! object storage (local/S3), Argon2id hashing, rate limiting, malware
 //! scanning, transactional email, and tracing.
 
+pub mod breach;
 pub mod db;
 pub mod mail;
 pub mod observability;

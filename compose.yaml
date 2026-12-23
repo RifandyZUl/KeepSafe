@@ -64,6 +64,7 @@ services:
       CLAMAV_ADDR: clamav:3310
       MAIL_DRIVER: file
       MAIL_FILE_DIR: /data/mail
+      HIBP_ENABLED: ${HIBP_ENABLED:-false}
       # Shared PostgreSQL-backed rate limiter (also exercises the production
       # code path locally). Use "memory" only for single-process development.
       RATE_LIMIT_DRIVER: ${RATE_LIMIT_DRIVER:-postgres}

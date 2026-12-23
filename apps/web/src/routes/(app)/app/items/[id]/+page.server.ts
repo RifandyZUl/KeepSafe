@@ -1,6 +1,6 @@
 import { error } from '@sveltejs/kit';
-import { apiRequest, loadJson } from '$lib/server/api';
-import type { DocumentView, ItemView, Page, WarrantyView } from '$lib/types';
+import { apiRequest, loadJson } from '#lib/server/api';
+import type { DocumentView, ItemView, Page, WarrantyView } from '#lib/types';
 import type { PageServerLoad } from './$types';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

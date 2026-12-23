@@ -1,7 +1,7 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import Brand from '$lib/components/Brand.svelte';
-  import Icon, { type IconName } from '$lib/components/Icon.svelte';
+  import Brand from '#lib/components/Brand.svelte';
+  import Icon, { type IconName } from '#lib/components/Icon.svelte';
 
   let { data, children } = $props();
 

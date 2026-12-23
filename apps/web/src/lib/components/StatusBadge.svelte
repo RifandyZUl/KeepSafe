@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
-  import type { StatusInfo, Tone } from '$lib/labels';
+  import type { StatusInfo, Tone } from '#lib/labels';
 
   interface Props {
     info: StatusInfo;

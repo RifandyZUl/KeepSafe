@@ -12,15 +12,15 @@ dapat diperiksa.
 | Keamanan aplikasi inti (auth, sesi, CSRF, IDOR, upload) | Terimplementasi & diuji lokal | Ya, sebagai implementasi yang diuji, **bukan** sertifikasi |
 | Build produksi frontend + CSP | Terverifikasi lokal | Ya |
 | Docker Compose lokal | Ter-build & dijalankan; smoke 96/96 (termasuk ClamAV nyata), latihan restore lokal, E2E 8/8 | Ya untuk lokal/evaluasi, **bukan** "siap deploy" |
-| Rate limiter bersama | Adapter PostgreSQL diuji dua instance API, konkurensi 40 panggilan serentak (batas 5 → 5 diizinkan/35 ditolak), dan dipakai stack Compose lokal | Ya untuk lokal; belum diuji beban |
+| Rate limiter bersama | Adapter PostgreSQL diuji dua instance API, konkurensi 40 panggilan, dan beban lokal (`scripts/load.mjs`) | Ya untuk lokal; belum diukur di staging |
 | Adapter S3 | Diuji terhadap MinIO lokal (roundtrip, prefix, akses anonim ditolak) | Ya untuk kompatibilitas S3; **bukan** bukti penyedia cloud/IAM produksi |
 | Adapter Resend | Diuji terhadap server HTTP tiruan lokal | Ya untuk kontrak API; **bukan** bukti pengiriman nyata |
-| Kontrak OpenAPI | Skrip lokal lulus (40 operasi / 28 path cocok dengan router Axum) | Ya untuk path+metode; belum memvalidasi skema; job CI belum dieksekusi |
-| E2E Playwright | 8 tes halaman publik lulus dengan Edge lokal terhadap stack Compose | Ya untuk Edge/lokal; alur terautentikasi & peramban lain belum |
+| Kontrak OpenAPI | Skrip lokal lulus (40 operasi / 28 path cocok dengan router Axum) | Ya untuk path+metode; belum memvalidasi skema; job CI hijau di GitHub Actions untuk commit `20384cd` (22 Des 2026); versi yang diubah setelahnya belum dieksekusi |
+| E2E Playwright | 33/33 lulus lokal (11 skenario di Edge, Firefox, WebKit), termasuk alur terautentikasi dan axe | Ya untuk stack Compose lokal |
 | Latihan restore | Lokal lulus 22 Des (16 tabel/182 baris + 4 objek SHA-256 identik, 14,8 dtk) | Hanya langkah dasar di satu host; RPO/RTO penyedia belum terbukti |
-| Kerangka produksi (`compose.prod.yaml`) | Belum dijalankan | Tidak |
+| Kerangka produksi (`compose.prod.yaml`) | Gladi lokal lulus: HTTPS, `APP_ENV=production`, S3 (versitygw), Resend tiruan, ClamAV; smoke 96/96 | Hanya konfigurasinya; **bukan** penyedia nyata |
 | Layanan produksi nyata (S3 terkelola, ClamAV terkelola, Resend) | Belum diuji | Tidak |
-| CI di GitHub Actions | Workflow diperluas (secret scan, audit, contract, Trivy, SBOM, nightly, CodeQL, SHA pin) tetapi **belum pernah dieksekusi** | Tidak |
+| CI di GitHub Actions | Workflow diperluas (secret scan, audit, contract, Trivy, SBOM, nightly, CodeQL, SHA pin); hijau di GitHub Actions untuk commit `20384cd` (22 Des 2026); versi yang diubah setelahnya belum dieksekusi | Sebagian |
 | Operasi (backup/restore penyedia, alert, on-call) | Backup/PITR/alert/on-call belum; latihan restore lokal sudah | Tidak |
 | Kepatuhan hukum & kebijakan final | Belum | Tidak |
 | Review keamanan independen | Belum | Tidak |
@@ -47,20 +47,20 @@ dapat diperiksa.
 
 | Gerbang | Status | Bukti / catatan |
 |---|---|---|
-| Argon2id + kebijakan 15+ + blocklist | ✅ | Unit + integrasi |
+| Argon2id + kebijakan 15+ + blocklist + HIBP | ✅ | Unit + integrasi (server HIBP tiruan: hanya prefix 5 karakter terkirim, token reset tidak hangus, *fail-open*) |
 | Sesi opaque ber-hash, idle+absolut, revoke | ✅ | Integrasi + smoke |
 | Cookie `HttpOnly`/`SameSite`; produksi `Secure`+`__Host-` | ✅ | Unit middleware + validasi settings; produksi belum dijalankan |
 | CSRF Origin + Fetch Metadata untuk semua mutasi | ✅ | Unit + integrasi |
 | Tanpa CORS | ✅ | Middleware + build diperiksa |
 | IDOR/BOLA → 404 | ✅ | Matriks dua akun API + SSR |
-| Rate limit aksi sensitif | ✅ | Unit + integrasi; bucket bersama PostgreSQL diuji dengan dua instance API (kuota dibagi, hanya hash tersimpan, `Retry-After`); 40 panggilan serentak dengan batas 5 → tepat 5 allowed/35 denied (1,33 dtk, debug build); produksi wajib `RATE_LIMIT_DRIVER=postgres`; **belum** diuji beban |
+| Rate limit aksi sensitif | ✅ | Unit + integrasi; bucket bersama PostgreSQL diuji dengan dua instance API (kuota dibagi, hanya hash tersimpan, `Retry-After`); 40 panggilan serentak dengan batas 5 → tepat 5 allowed/35 denied (1,33 dtk, debug build); produksi wajib `RATE_LIMIT_DRIVER=postgres`; beban diukur lokal (§4) |
 | Token email/reset sekali pakai ber-hash | ✅ | Integrasi |
 | Validasi magic bytes, spoof, 413/415 | ✅ | Integrasi |
 | Fail-closed scanner/storage | ✅ | Integrasi worker + uji scanner mati end-to-end (`failed`/`scan_unavailable`, unduhan 409, tanpa objek `clean/`); bucket S3 salah → error |
 | Header keamanan & CSP ketat | ✅ | Smoke + `node build` |
 | Log tanpa PII/token/isi berkas | 🟡 | Review kode; belum ada uji otomatis redaksi |
 | Audit events | 🟡 | Ditulis; retensi otomatis oleh worker (`AUDIT_RETENTION_DAYS`); akses terbatas & monitoring belum dioperasikan |
-| Advisory dependensi frontend | 🟡 | `npm audit` penuh menemukan advisory SvelteKit 2.x (perbaikan hanya di SvelteKit 3 + Vite 8 + TS 6/7); dependensi runtime (`--omit=dev`) bersih |
+| Advisory dependensi frontend | ✅ | SvelteKit 3.6.0 + Vite 8 + TypeScript 6: `npm audit` penuh 0 temuan (22 Des 2026); kini memblokir di CI |
 | Review keamanan independen | ⬜ | **Wajib sebelum publik** |
 | 0 critical/high | ⬜ | Bergantung review di atas |
 
@@ -81,9 +81,9 @@ dapat diperiksa.
 
 | Gerbang | Status | Catatan |
 |---|---|---|
-| Dockerfile non-root + multi-stage | 🟡 | Tiga image ter-build lokal (api/worker di-build ulang 22 Des 2026 setelah perbaikan `prune_stale`). Workflow CI membangun ketiganya, menjalankan Trivy (CRITICAL/HIGH gagal), dan mengunggah SBOM CycloneDX; belum pernah dieksekusi di GitHub Actions |
+| Dockerfile non-root + multi-stage | 🟡 | Tiga image ter-build lokal (api/worker di-build ulang 22 Des 2026 setelah perbaikan `prune_stale`). Workflow CI membangun ketiganya, menjalankan Trivy (CRITICAL/HIGH gagal), dan mengunggah SBOM CycloneDX; hijau di GitHub Actions untuk commit `20384cd` (22 Des 2026); versi yang diubah setelahnya belum dieksekusi |
 | Compose lokal | ✅ lokal | `docker compose up --build` + smoke 96/96 (21 Des 2026); rate limiter default `postgres` |
-| Compose produksi (`compose.prod.yaml`) | ⬜ | Sintaks valid; belum dijalankan terhadap layanan nyata |
+| Compose produksi (`compose.prod.yaml`) | 🟡 | `scripts/prod-rehearsal.sh` lulus 22 Des 2026: smoke 96/96 lewat HTTPS dengan pengganti lokal untuk layanan terkelola. Belum terhadap layanan nyata |
 | PostgreSQL terkelola + backup/PITR | ⬜ | Belum diprovision |
 | Bucket privat + IAM minimum | 🟡 | Adapter S3 (AWS SDK) lulus uji terhadap MinIO lokal: put/get/list/delete, prefix terpisah, GET objek & listing anonim ditolak, bucket salah → error. Belum diuji pada penyedia cloud nyata |
 | ClamAV di stack | 🟡 lokal | Daemon ClamAV nyata di Compose memindai PDF dan menolak EICAR; kapasitas, pembaruan signature, dan pemantauan produksi belum |
@@ -93,28 +93,28 @@ dapat diperiksa.
 | Metrik/alert/dasbor | ⬜ | Belum ada |
 | On-call/eskalasi | ⬜ | Tidak ada; jangan klaim 24/7 |
 | Latihan restore (RPO/RTO) | 🟡 | Lokal lulus 22 Des 2026 (`scripts/restore-drill.mjs`): run ulang final 16 tabel/182 baris + 4 objek SHA-256 identik, 14,8 dtk (run pertama 113 baris/2 objek, 15,4 dtk). Belum backup penyedia/PITR/off-site, belum skenario mismatch, RPO/RTO belum terukur |
-| Uji beban | ⬜ | SLO belum terbukti; konkurensi 40 panggilan pada rate limiter PostgreSQL hanya membuktikan kebenaran, bukan throughput |
-| Uji ketahanan/fault injection | 🟡 | Scanner mati diuji end-to-end (fail-closed/dead-letter); DB/storage mati dan restart worker belum |
+| Uji beban | 🟡 | `scripts/load.mjs` (satu mesin lokal): 50 klien membanjiri login dari satu IP → 429 sebanyak 1.084 rps, p95 127 ms. Baca `GET /items` turun dari 1.237 ke 170 rps saat banjir (p50 6 → 42 ms). Sebelum perbaikan: 18 rps, p50 543 ms, pool DB habis. Belum diukur di staging; SLO belum ditetapkan |
+| Uji ketahanan/fault injection | ✅ lokal | `scripts/fault-drill.mjs` 16/16 (22 Des 2026): PostgreSQL mati, storage tak terbaca, worker mati/SIGTERM; semua pulih tanpa perbaikan manual. Scanner mati diuji lewat integrasi |
 | Halaman status | ⬜ | Belum |
 
 ## 5. Gerbang CI dan kualitas
 
 | Gerbang | Status | Catatan |
 |---|---|---|
-| fmt + clippy `-D warnings` | 🟡 | Ada di workflow; dijalankan lokal dan lulus. Workflow belum pernah dieksekusi di GitHub Actions |
+| fmt + clippy `-D warnings` | 🟡 | Ada di workflow; dijalankan lokal dan lulus. Workflow hijau di GitHub Actions untuk commit `20384cd` (22 Des 2026); versi yang diubah setelahnya belum dieksekusi |
 | Unit + integrasi Rust dengan PostgreSQL | 🟡 | Ada di workflow; lokal 58 lulus (termasuk bucket bersama, konkurensi rate limiter, scanner mati fail-closed, retensi, S3 MinIO opsional) |
 | `npm ci` + check + test + build | 🟡 | Ada di workflow; dijalankan lokal dan lulus (check 0/0, 19 unit test, build) |
 | Validasi compose | 🟡 | Ada di workflow; valid lokal |
-| Secret scanning | 🟡 | `gitleaks/gitleaks-action` di workflow (butuh `GITLEAKS_LICENSE` untuk organisasi); belum dieksekusi di GitHub Actions. `gitleaks dir` lokal pada salinan sumber (148 berkas, tanpa artefak build/test-results, 22 Des 2026) → 0 temuan |
-| SAST/DAST | 🟡 | `.github/workflows/codeql.yml` (javascript-typescript, `security-extended`, action dipin ke commit SHA) ada; belum pernah dieksekusi. Rust dan DAST belum |
-| Audit dependensi | 🟡 | `rustsec/audit-check` + `npm audit` di workflow; lokal: `npm audit --omit=dev` bersih, audit penuh masih menemukan advisory SvelteKit 2.x (lihat §2) |
-| SBOM/provenance | 🟡 | SBOM CycloneDX per image via Trivy di workflow (artefak 30 hari); belum dieksekusi; provenance/signing belum |
-| Scan image container | 🟡 | Trivy CRITICAL/HIGH (ignore-unfixed) per image di workflow; belum dieksekusi |
+| Secret scanning | 🟡 | `gitleaks/gitleaks-action` di workflow (butuh `GITLEAKS_LICENSE` untuk organisasi); hijau di GitHub Actions untuk commit `20384cd` (22 Des 2026); versi yang diubah setelahnya belum dieksekusi. `gitleaks dir` lokal pada salinan sumber (148 berkas, tanpa artefak build/test-results, 22 Des 2026) → 0 temuan |
+| SAST/DAST | 🟡 | `.github/workflows/codeql.yml` (javascript-typescript, `security-extended`, action dipin ke commit SHA) hijau di GitHub Actions untuk commit `20384cd` (22 Des 2026); versi yang diubah setelahnya belum dieksekusi. Rust belum. ZAP baseline (pasif) sudah ditulis di `nightly.yml` tetapi belum pernah dijalankan |
+| Audit dependensi | 🟡 | `rustsec/audit-check` + `npm audit` penuh (memblokir) di workflow; lokal `npm audit` 0 temuan. Versi workflow ini belum dieksekusi |
+| SBOM/provenance/signing | 🟡 | SBOM CycloneDX per image di `ci.yml`; `release.yml` (tag `v*`) menambah provenance SLSA, SBOM, dan tanda tangan cosign keyless. `release.yml` belum pernah dieksekusi |
+| Scan image container | 🟡 | Trivy CRITICAL/HIGH (ignore-unfixed) per image di workflow; hijau di GitHub Actions untuk commit `20384cd` (22 Des 2026); versi yang diubah setelahnya belum dieksekusi |
 | Pin action ke commit SHA | ✅ | Semua action di `ci.yml`, `nightly.yml`, dan `codeql.yml` dipin ke commit SHA dengan komentar asal |
-| E2E Playwright | 🟡 | 8 tes halaman publik lulus dengan Edge lokal terhadap stack Compose (14,0 dtk setelah rebuild image; 21,3 dtk run pertama); workflow nightly (Chromium) ada tetapi belum dieksekusi; alur terautentikasi belum dicakup |
-| Contract test OpenAPI | 🟡 | `scripts/check-openapi.mjs` lulus lokal: 40 operasi / 28 path cocok dengan router Axum; job `contract` di `ci.yml` belum pernah dieksekusi; skema payload belum divalidasi |
-| Nightly (smoke Compose + restore drill + E2E) | 🟡 | `.github/workflows/nightly.yml` (cron harian + manual) ada, YAML valid; jalur manualnya lulus lokal; belum pernah dieksekusi di GitHub |
-| Migrasi dari snapshot versi sebelumnya | ⬜ | Baru ada dua migrasi (`0001_init.sql`, `0002_rate_limit_buckets.sql`); uji upgrade dari data lama belum |
+| E2E Playwright | ✅ lokal | 11 skenario × Edge, Firefox, WebKit = 33/33 lulus terhadap stack Compose (23 Des 2026), termasuk daftar → garansi → unggah → ekspor → hapus akun dan audit axe. Versi baru ini belum dieksekusi di nightly |
+| Contract test OpenAPI | 🟡 | `scripts/check-openapi.mjs` lulus lokal: 40 operasi / 28 path cocok dengan router Axum; job `contract` di `ci.yml` hijau di GitHub Actions untuk commit `20384cd` (22 Des 2026); versi yang diubah setelahnya belum dieksekusi; skema payload belum divalidasi |
+| Nightly (smoke Compose + restore drill + E2E) | 🟡 | `.github/workflows/nightly.yml` (cron harian + manual) ada, YAML valid; jalur manualnya lulus lokal; hijau di GitHub Actions untuk commit `20384cd` (22 Des 2026); versi yang diubah setelahnya belum dieksekusi (tiga peramban, uji gangguan, beban, gladi produksi) |
+| Migrasi dari snapshot versi sebelumnya | ✅ | Uji `upgrade_from_first_schema_keeps_existing_data_usable`: skema 0001 berisi data → migrasi → login dan baca data lama lewat API. Data sintetis kecil, bukan salinan produksi |
 
 ## 6. Definisi siap beta publik (usulan)
 
@@ -134,8 +134,7 @@ tertutup:
 7. Uji beban dan uji ketahanan lulus terhadap target yang didefinisikan.
 8. Workflow CI sudah dieksekusi dan hijau di GitHub Actions (termasuk secret
    scan, audit dependensi, kontrak OpenAPI, Trivy, SBOM, nightly smoke/restore/E2E,
-   CodeQL), upgrade SvelteKit 3 selesai sehingga `npm audit` bersih, dan spec
-   E2E diperluas ke alur terautentikasi.
+   CodeQL) untuk commit rilis.
 9. Latihan tabletop insiden kebocoran data dilakukan.
 10. Dokumentasi pengguna menjelaskan batasan (bukan E2EE, bukan backup tunggal,
     pengingat tidak dijamin).
@@ -145,9 +144,9 @@ tertutup:
 **Boleh:**
 
 - "Implementasi P0 PRD berjalan dan diuji secara lokal."
-- "58 tes Rust dan 19 tes frontend lulus; smoke end-to-end 96/96; 8 tes
-  Playwright halaman publik lulus dengan Edge lokal." (58 = domain 21,
-  application 6, infra 18, API lib 6, integrasi API 7; satu uji S3 di dalamnya
+- "61 tes Rust dan 19 tes frontend lulus; smoke end-to-end 96/96; 30 tes
+  Playwright lulus di Edge, Firefox, dan WebKit lokal." (61 = domain 21,
+  application 6, infra 19, API lib 6, integrasi API 9; satu uji S3 di dalamnya
   hanya berjalan bila `TEST_S3_*` diset dan telah dijalankan terhadap MinIO
   lokal.)
 - "Stack Docker Compose lokal (Postgres 18, ClamAV, API, worker, web, Caddy)
@@ -182,12 +181,11 @@ tertutup:
 - "S3/Resend sudah terintegrasi dan teruji di produksi" (baru MinIO dan server
   tiruan lokal; penyedia nyata belum).
 - "ClamAV produksi sudah teruji" (baru daemon lokal di Compose).
-- "`compose.prod.yaml` siap dipakai" (belum dijalankan).
-- "CI sudah hijau di GitHub Actions" (workflow belum pernah dieksekusi).
+- "`compose.prod.yaml` siap dipakai" (baru gladi dengan pengganti lokal).
+- "CI hijau untuk kode saat ini" (run hijau berasal dari commit `20384cd`, sebelum
+  upgrade SvelteKit 3 dan perluasan nightly).
 - "Backup produksi/RPO/RTO sudah terbukti" (latihan restore lokal tidak menguji
   backup penyedia, PITR, off-site, atau pemulihan lintas host).
-- "Bebas advisory dependensi" (`npm audit` penuh masih menemukan advisory
-  SvelteKit 2.x).
 
 ## 8. Pemilik dan peninjauan
 

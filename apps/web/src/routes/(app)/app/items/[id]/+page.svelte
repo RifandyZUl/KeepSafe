@@ -1,8 +1,8 @@
 <script lang="ts">
   import { invalidateAll, goto } from '$app/navigation';
-  import Icon from '$lib/components/Icon.svelte';
-  import StatusBadge from '$lib/components/StatusBadge.svelte';
-  import { api, failureMessage, fieldMessage, type ApiFailure } from '$lib/api';
+  import Icon from '#lib/components/Icon.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import { api, failureMessage, fieldMessage, type ApiFailure } from '#lib/api';
   import {
     dateInputValue,
     formatDateOnly,
@@ -10,9 +10,9 @@
     formatDaysRemaining,
     formatPrice,
     shortId
-  } from '$lib/format';
-  import { WARRANTY_STATUS, documentStatusInfo } from '$lib/labels';
-  import type { ItemView, WarrantyView } from '$lib/types';
+  } from '#lib/format';
+  import { WARRANTY_STATUS, documentStatusInfo } from '#lib/labels';
+  import type { ItemView, WarrantyView } from '#lib/types';
   import type { PageData } from './$types';
 
   let { data }: { data: PageData } = $props();

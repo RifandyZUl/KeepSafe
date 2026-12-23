@@ -1,5 +1,5 @@
-import { loadJson } from '$lib/server/api';
-import type { DocumentView, ItemView, Page } from '$lib/types';
+import { loadJson } from '#lib/server/api';
+import type { DocumentView, ItemView, Page } from '#lib/types';
 import type { PageServerLoad } from './$types';
 
 const CATEGORIES = ['receipt', 'warranty_card', 'manual', 'other_safe'];

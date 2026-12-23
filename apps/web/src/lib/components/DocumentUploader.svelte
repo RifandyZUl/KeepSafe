@@ -1,11 +1,11 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { invalidateAll } from '$app/navigation';
-  import Icon from '$lib/components/Icon.svelte';
-  import { api, failureMessage, type ApiFailure } from '$lib/api';
-  import { formatBytes } from '$lib/format';
-  import { CATEGORY_LABELS, documentStatusInfo, scanResultLabel } from '$lib/labels';
-  import type { ApiErrorBody, DocumentStatusView, DocumentView, ItemView } from '$lib/types';
+  import Icon from '#lib/components/Icon.svelte';
+  import { api, failureMessage, type ApiFailure } from '#lib/api';
+  import { formatBytes } from '#lib/format';
+  import { CATEGORY_LABELS, documentStatusInfo, scanResultLabel } from '#lib/labels';
+  import type { ApiErrorBody, DocumentStatusView, DocumentView, ItemView } from '#lib/types';
 
   interface Props {
     items: ItemView[];

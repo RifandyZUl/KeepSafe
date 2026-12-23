@@ -34,7 +34,7 @@ Legenda status:
 | V12 Secure Communication | 🟡 | Produksi wajib HTTPS + HSTS; TLS diakhiri Caddy. Konfigurasi TLS produksi belum diuji. |
 | V13 Configuration | ✅ | `APP_ENV=production` fail-closed, rahasia dari env, image non-root, tanpa debug di produksi. |
 | V14 Data Protection | 🟡 | Minimisasi, soft delete + purge, ekspor TTL, retensi terdokumentasi; enkripsi at-rest bergantung penyedia. |
-| V15 Secure Coding & Architecture | 🟡 | Batas modul, error terpusat, clippy `-D warnings`, review; workflow CodeQL (JS/TS) ada tetapi belum dieksekusi; DAST belum. |
+| V15 Secure Coding & Architecture | 🟡 | Batas modul, error terpusat, clippy `-D warnings`, review; workflow CodeQL (JS/TS) hijau di GitHub Actions untuk commit `20384cd` (22 Des 2026); versi yang diubah setelahnya belum dieksekusi; ZAP baseline (pasif) sudah ditulis di `nightly.yml` tetapi belum pernah dijalankan. |
 | V16 Logging & Error Handling | ✅ | Log JSON tanpa PII, `request_id`, audit events, pesan galat generik. Alert belum. |
 | V17 WebRTC | — | Tidak ada WebRTC. |
 
@@ -64,7 +64,8 @@ Legenda status:
   ke-1024 (bukan pada pemeriksaan pertama), sehingga instance baru tidak
   menghapus bucket lama sebelum tugas retensi berjalan.
 - ✅ Respons register/forgot generik (anti-enumerasi).
-- ⬜ Pemeriksaan kata sandi bocor (HIBP k-anonymity atau setara).
+- ✅ Pemeriksaan kata sandi bocor (HIBP k-anonymity) saat daftar, reset, dan ubah;
+  *fail-open* bila layanan tak terjangkau.
 - ⬜ MFA (TOTP/passkey) — belum menjadi syarat P0, tetapi dipertimbangkan.
 - 🟡 Notifikasi login baru — belum ada.
 
@@ -135,11 +136,9 @@ Legenda status:
 - ✅ Status aksesibel (ikon + teks), `aria-live`, label terlihat.
 - 🟡 `style-src-attr 'unsafe-inline'` diperlukan oleh atribut `style` dinamis
   Svelte; elemen `<style>` tetap dibatasi.
-- 🟡 SvelteKit 2.70.4 ditandai advisory npm (GHSA-pfhg-q3qv-9q6r dkk.) yang
-  perbaikannya hanya di SvelteKit 3 (Vite 8 + TypeScript 6/7). Fitur terdampak
-  (remote functions, prerender dengan cache-control tak tepercaya) tidak
-  dipakai, tetapi upgrade harus direncanakan sebelum beta publik.
-- ⬜ Audit axe otomatis dan uji screen reader formal.
+- ✅ SvelteKit 3.6.0: `npm audit` penuh 0 temuan (22 Des 2026).
+- 🟡 Audit axe otomatis (WCAG 2.x A/AA) lulus di semua halaman yang dikunjungi
+  E2E; uji keyboard dan screen reader manual belum.
 
 ### Data dan privasi
 
@@ -169,10 +168,11 @@ Legenda status:
 - 🟡 Stack Compose lokal sudah di-build, dijalankan, dan lulus smoke 96/96
   (21 Des 2026), E2E Playwright 8/8 dengan Edge lokal (22 Des 2026), serta
   latihan restore lokal (22 Des 2026: 16 tabel/182 baris + 4 objek SHA-256
-  identik). Compose produksi masih kerangka referensi dan belum dijalankan.
+  identik). Compose produksi lulus gladi lokal dengan pengganti S3/Resend
+  (smoke 96/96), belum terhadap layanan nyata.
   Workflow CI membangun image, menjalankan Trivy (CRITICAL/HIGH gagal), dan
-  menghasilkan SBOM CycloneDX; workflow belum pernah dieksekusi di GitHub
-  Actions.
+  menghasilkan SBOM CycloneDX; workflow hijau di
+  GitHub Actions untuk commit `20384cd`; versi setelahnya belum dieksekusi.
 - 🟡 Latihan restore lokal lulus untuk `pg_dump` + salin volume di satu host.
   Belum ada IaC, manajemen rahasia, backup otomatis + PITR, backup off-site,
   atau pengukuran RPO/RTO terhadap backup penyedia.
@@ -181,13 +181,12 @@ Legenda status:
   OpenAPI (lokal lulus: 40 operasi/28 path; belum validasi skema), build image +
   Trivy + SBOM, workflow nightly (smoke Compose + restore drill + Playwright),
   dan CodeQL (javascript-typescript, security-extended) sudah ada di workflow
-  dan action dipin ke commit SHA, tetapi belum pernah dieksekusi di GitHub
-  Actions. `npm audit` penuh masih melaporkan advisory SvelteKit 2.x; audit
-  dependensi runtime (`--omit=dev`) bersih. DAST belum ada.
-- 🟡 E2E Playwright: 8 tes halaman publik lulus dengan Edge lokal terhadap stack
-  Compose (landing, header keamanan, 0 galat konsol/CSP, overflow mobile,
+  dan action dipin ke commit SHA; hijau di GitHub Actions untuk commit
+  `20384cd` (22 Des 2026), versi setelahnya belum dieksekusi. `npm audit` penuh bersih (22 Des 2026). ZAP baseline (pasif) sudah ditulis di `nightly.yml` tetapi belum pernah dijalankan.
+- 🟡 E2E Playwright: 33/33 lulus di Edge, Firefox, dan WebKit terhadap stack
+  Compose lokal, termasuk alur terautentikasi dan axe (landing, header keamanan, 0 galat konsol/CSP, overflow mobile,
   halaman hukum, form auth, validasi daftar, galat login generik, redirect
-  `/app`, 404). Alur terautentikasi dan peramban selain Edge/Chromium belum.
+  `/app`, 404). Belum dieksekusi di nightly dalam versi ini.
 - 🟡 Uji ketahanan: scanner mati sudah diuji fail-closed end-to-end. DB/storage
   mati, restart worker, dan beban rate limiter PostgreSQL belum diuji.
 - ⬜ Review keamanan independen/penetrasi; 0 critical/high sebelum publik.

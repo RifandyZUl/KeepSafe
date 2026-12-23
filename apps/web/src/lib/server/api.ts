@@ -5,12 +5,12 @@
 // explicitly forward only the session cookie plus the browser's Origin header
 // (required by the API's CSRF check for unsafe methods).
 
-import { env } from '$env/dynamic/private';
+import { API_INTERNAL_URL, PUBLIC_BASE_URL } from '$app/env/private';
 import { error, redirect, type RequestEvent } from '@sveltejs/kit';
-import type { ApiErrorBody } from '$lib/types';
+import type { ApiErrorBody } from '#lib/types';
 
 export function apiBase(): string {
-  const raw = env.API_INTERNAL_URL ?? 'http://127.0.0.1:8080/api/v1';
+  const raw = API_INTERNAL_URL ?? 'http://127.0.0.1:8080/api/v1';
   return raw.replace(/\/+$/, '');
 }
 
@@ -42,7 +42,7 @@ export async function apiRequest<T>(
     // The API requires the exact public origin. Browsers send `Origin` for
     // form POSTs; fall back to the configured public URL, then the request URL.
     const origin =
-      event.request.headers.get('origin') ?? env.PUBLIC_BASE_URL ?? event.url.origin;
+      event.request.headers.get('origin') ?? PUBLIC_BASE_URL ?? event.url.origin;
     headers.set('origin', origin);
     if (options.body !== undefined) headers.set('content-type', 'application/json');
   }

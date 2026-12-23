@@ -304,13 +304,13 @@ untuk pelacakan; kebijakan retensinya ada di
 | Rate limiter bersama PostgreSQL | Setiap aksi yang dibatasi menambah satu query tulis ke PostgreSQL; throughput/latensi di bawah beban belum diukur | Uji beban; pertimbangkan Redis bila bucket DB menjadi bottleneck. Mode `memory` hanya untuk dev/single-instance |
 | Satu origin & satu instance worker/API di compose | Tidak ada HA bawaan | Jalankan beberapa replika; worker sudah aman konkuren via `SKIP LOCKED`; API multi-instance memakai `RATE_LIMIT_DRIVER=postgres` |
 | Tugas retensi menghapus per tabel tanpa batch | Pada tabel raksasa satu `DELETE` bisa lama dan menahan lock | Pantau durasi saat pertama di produksi; tambahkan batch/partisi bila volume besar |
-| Blocklist kata sandi offline kecil | Frasa umum panjang tertentu lolos | Tambah pemeriksaan breached-password (k-anonymity) di register/reset |
+| Pemeriksaan HIBP *fail-open* | Bila layanan tak terjangkau, kata sandi bocor bisa lolos; hanya blocklist offline yang berlaku | Pantau log `breached-password check skipped` |
 | Ekspor dibangun di memori | Puncak memori worker sebesar ukuran ZIP | Stream ZIP ke disk/objek untuk akun besar |
 | Deteksi PDF/JPEG/PNG dilakukan sebelum ClamAV oleh scanner builtin (dev) | Bukan antivirus umum | Produksi wajib `SCANNER_MODE=clamav` |
 
 ## 10. Frontend
 
-- **SvelteKit 2 + Svelte 5 (runes) + TypeScript + Tailwind CSS 4**, di-build
+- **SvelteKit 3 + Svelte 5 (runes) + TypeScript + Tailwind CSS 4**, di-build
   dengan `@sveltejs/adapter-node`.
 - **Desain**: "arsip pribadi" — kertas hangat, hijau hutan, aksen amber;
   tipografi Fraunces (judul) + Plus Jakarta Sans (isi), di-host sendiri lewat

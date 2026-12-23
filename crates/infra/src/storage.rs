@@ -152,16 +152,11 @@ impl ObjectStorage for LocalStorage {
     }
 
     async fn health_check(&self) -> Result<(), StorageError> {
-        let metadata = tokio::fs::metadata(&self.root)
+        // Reads the directory: `metadata` succeeds even when it is inaccessible.
+        tokio::fs::read_dir(&self.root)
             .await
-            .map_err(|_| StorageError::Backend("local storage unavailable".to_string()))?;
-        if metadata.is_dir() {
-            Ok(())
-        } else {
-            Err(StorageError::Backend(
-                "local storage root is not a directory".to_string(),
-            ))
-        }
+            .map(|_| ())
+            .map_err(|_| StorageError::Backend("local storage unavailable".to_string()))
     }
 
     async fn list(&self, prefix: &str) -> Result<Vec<StoredObject>, StorageError> {

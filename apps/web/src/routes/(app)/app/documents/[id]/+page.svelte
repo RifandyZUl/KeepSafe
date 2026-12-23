@@ -1,17 +1,17 @@
 <script lang="ts">
   import { invalidateAll, goto } from '$app/navigation';
-  import Icon from '$lib/components/Icon.svelte';
-  import StatusBadge from '$lib/components/StatusBadge.svelte';
-  import { api, failureMessage } from '$lib/api';
-  import { formatBytes, formatDateOnly, formatDateTime } from '$lib/format';
+  import Icon from '#lib/components/Icon.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import { api, failureMessage } from '#lib/api';
+  import { formatBytes, formatDateOnly, formatDateTime } from '#lib/format';
   import {
     CATEGORY_LABELS,
     WARRANTY_STATUS,
     categoryLabel,
     documentStatusInfo,
     scanResultLabel
-  } from '$lib/labels';
-  import type { ApiErrorBody, DocumentStatusView } from '$lib/types';
+  } from '#lib/labels';
+  import type { ApiErrorBody, DocumentStatusView } from '#lib/types';
   import type { PageData } from './$types';
 
   let { data }: { data: PageData } = $props();

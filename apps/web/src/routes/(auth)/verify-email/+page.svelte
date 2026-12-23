@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import Icon from '$lib/components/Icon.svelte';
-  import { api, failureMessage } from '$lib/api';
+  import Icon from '#lib/components/Icon.svelte';
+  import { api, failureMessage } from '#lib/api';
   import type { PageData } from './$types';
 
   let { data }: { data: PageData } = $props();
