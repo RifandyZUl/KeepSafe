@@ -11,7 +11,7 @@ const PDF = Buffer.from(
 // One test on purpose: each step needs the state left by the previous one, and
 // sign-up is limited to 10 per hour per IP address.
 test('daftar, garansi, unggah, ekspor, lalu hapus akun', async ({ page }, info) => {
-  test.setTimeout(120_000);
+  test.setTimeout(180_000);
   const errors = trackErrors(page, { allowStatus: 401 });
   const email = `e2e-${info.project.name}-${Date.now()}@example.test`;
 
@@ -23,6 +23,9 @@ test('daftar, garansi, unggah, ekspor, lalu hapus akun', async ({ page }, info) 
     await page.getByRole('button', { name: /Daftar/ }).click();
     await expect(page.getByText('Periksa kotak masuk Anda')).toBeVisible();
     await page.goto(await verificationLink(email));
+    await expectAccessible(page);
+    await page.fill('#password', PASSWORD);
+    await page.getByRole('button', { name: 'Verifikasi email' }).click();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Email berhasil diverifikasi');
   });
 

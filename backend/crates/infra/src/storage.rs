@@ -15,7 +15,7 @@ use aws_sdk_s3::config::{BehaviorVersion, Credentials, Region};
 use aws_sdk_s3::primitives::ByteStream;
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
-use keepsafe_application::ports::{ObjectStorage, StorageError, StoredObject};
+use keepsafe_application::ports::{ObjectReader, ObjectStorage, StorageError, StoredObject};
 use uuid::Uuid;
 
 use crate::settings::StorageSettings;
@@ -125,6 +125,41 @@ impl ObjectStorage for LocalStorage {
             ));
         }
         Ok(())
+    }
+
+    async fn put_file(
+        &self,
+        key: &str,
+        file: &Path,
+        _content_type: &str,
+    ) -> Result<(), StorageError> {
+        let path = self.resolve(key)?;
+        let failed = |_| StorageError::Backend("local storage write failed".to_string());
+        if let Some(parent) = path.parent() {
+            tokio::fs::create_dir_all(parent).await.map_err(failed)?;
+        }
+        let temp = path.with_file_name(format!(".tmp-{}", Uuid::new_v4()));
+        let copied = async {
+            tokio::fs::copy(file, &temp).await?;
+            tokio::fs::rename(&temp, &path).await
+        }
+        .await;
+        if copied.is_err() {
+            let _ = tokio::fs::remove_file(&temp).await;
+        }
+        copied.map_err(failed)
+    }
+
+    async fn open(&self, key: &str) -> Result<(ObjectReader, u64), StorageError> {
+        let failed = |error: std::io::Error| match error.kind() {
+            std::io::ErrorKind::NotFound => StorageError::NotFound,
+            _ => StorageError::Backend("local storage read failed".to_string()),
+        };
+        let file = tokio::fs::File::open(self.resolve(key)?)
+            .await
+            .map_err(failed)?;
+        let size = file.metadata().await.map_err(failed)?.len();
+        Ok((Box::new(file), size))
     }
 
     async fn get(&self, key: &str) -> Result<Bytes, StorageError> {
@@ -245,6 +280,48 @@ impl ObjectStorage for S3Storage {
         Ok(())
     }
 
+    async fn put_file(
+        &self,
+        key: &str,
+        file: &Path,
+        content_type: &str,
+    ) -> Result<(), StorageError> {
+        let body = ByteStream::from_path(file)
+            .await
+            .map_err(|_| StorageError::Backend("s3 upload source unreadable".to_string()))?;
+        self.client
+            .put_object()
+            .bucket(&self.bucket)
+            .key(key)
+            .content_type(content_type)
+            .body(body)
+            .send()
+            .await
+            .map_err(|_| StorageError::Backend("s3 put failed".to_string()))?;
+        Ok(())
+    }
+
+    async fn open(&self, key: &str) -> Result<(ObjectReader, u64), StorageError> {
+        let result = self
+            .client
+            .get_object()
+            .bucket(&self.bucket)
+            .key(key)
+            .send()
+            .await;
+        match result {
+            Ok(output) => {
+                let size = output
+                    .content_length()
+                    .and_then(|length| u64::try_from(length).ok())
+                    .ok_or_else(|| StorageError::Backend("s3 size missing".to_string()))?;
+                Ok((Box::new(output.body.into_async_read()), size))
+            }
+            Err(error) if Self::is_not_found(&error) => Err(StorageError::NotFound),
+            Err(_) => Err(StorageError::Backend("s3 get failed".to_string())),
+        }
+    }
+
     async fn get(&self, key: &str) -> Result<Bytes, StorageError> {
         let result = self
             .client
@@ -358,6 +435,15 @@ mod tests {
         std::env::temp_dir().join(format!("keepsafe-storage-{name}-{}", Uuid::new_v4()))
     }
 
+    async fn assert_opens(storage: &dyn ObjectStorage, key: &str, expected: &[u8]) {
+        let (mut reader, size) = storage.open(key).await.expect("open");
+        let mut bytes = Vec::new();
+        tokio::io::AsyncReadExt::read_to_end(&mut reader, &mut bytes)
+            .await
+            .expect("read");
+        assert_eq!((size, bytes.as_slice()), (expected.len() as u64, expected));
+    }
+
     #[tokio::test]
     async fn local_storage_put_get_delete_and_list() {
         let dir = temp_dir("roundtrip");
@@ -370,12 +456,23 @@ mod tests {
             storage.get("clean/abc.txt").await.expect("get"),
             Bytes::from_static(b"hello")
         );
+        let source = dir.join("sumber.bin");
+        std::fs::write(&source, b"dari berkas").expect("source");
+        storage
+            .put_file("clean/abc.txt", &source, "text/plain")
+            .await
+            .expect("put_file replaces the object");
+        assert_opens(&storage, "clean/abc.txt", b"dari berkas").await;
         let listed = storage.list("clean/").await.expect("list");
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].key, "clean/abc.txt");
         storage.delete("clean/abc.txt").await.expect("delete");
         assert!(matches!(
             storage.get("clean/abc.txt").await,
+            Err(StorageError::NotFound)
+        ));
+        assert!(matches!(
+            storage.open("clean/abc.txt").await,
             Err(StorageError::NotFound)
         ));
         storage
@@ -430,6 +527,14 @@ mod tests {
             .await
             .expect("put quarantine");
         assert_eq!(storage.get(&clean_key).await.expect("get clean"), payload);
+        let source = temp_dir("s3-source");
+        std::fs::write(&source, &payload).expect("source");
+        storage
+            .put_file(&clean_key, &source, "application/pdf")
+            .await
+            .expect("put file");
+        let _ = std::fs::remove_file(&source);
+        assert_opens(&storage, &clean_key, &payload).await;
 
         // The bucket must be private: an anonymous client without credentials
         // gets no object bytes and cannot list the bucket.

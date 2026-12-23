@@ -8,6 +8,8 @@ use keepsafe_domain::warranty::WarrantyStatus;
 use serde::{Deserialize, Deserializer, Serialize};
 use uuid::Uuid;
 
+use crate::ports::ObjectReader;
+
 /// Serde helper: missing field -> `None`, explicit `null` -> `Some(None)`,
 /// value -> `Some(Some(value))`. Used for PATCH bodies that may clear fields.
 pub fn double_option<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
@@ -46,6 +48,7 @@ pub struct RegisterInput {
 #[serde(deny_unknown_fields)]
 pub struct VerifyEmailInput {
     pub token: String,
+    pub password: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -385,9 +388,9 @@ pub struct DeleteAccountResponse {
     pub message: String,
 }
 
-#[derive(Debug, Clone)]
 pub struct DownloadPayload {
-    pub bytes: bytes::Bytes,
+    pub body: ObjectReader,
+    pub size_bytes: u64,
     pub content_type: String,
     /// ASCII-safe fallback for the classic `filename=` parameter.
     pub filename: String,

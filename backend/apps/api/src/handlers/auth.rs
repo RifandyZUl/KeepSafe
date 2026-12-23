@@ -45,13 +45,14 @@ pub async fn register(
         .into_response())
 }
 
-/// `POST /auth/verify-email` — consumes a one-time token.
+/// `POST /auth/verify-email` — consumes a one-time token; needs the password.
 pub async fn verify_email(
     State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
     ApiJson(input): ApiJson<VerifyEmailInput>,
 ) -> ApiResult<Response> {
     let rid = request_id();
-    auth::verify_email(&state.services, input, &rid).await?;
+    auth::verify_email(&state.services, input, &ip, &rid).await?;
     Ok(no_content())
 }
 

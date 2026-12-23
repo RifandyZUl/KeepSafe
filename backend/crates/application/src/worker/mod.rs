@@ -19,7 +19,7 @@ use crate::context::Services;
 use crate::error::AppError;
 
 use account::handle_account_delete;
-use export::handle_export;
+use export::{export_temp_path, handle_export};
 use files::handle_file_delete;
 use scan::handle_scan;
 
@@ -101,7 +101,13 @@ async fn process_event(
     event: &OutboxEvent,
     report: &mut TickReport,
 ) -> Result<(), AppError> {
-    let result = dispatch_event(services, event).await;
+    // Only reachable when earlier attempts killed the process before it could
+    // record a failure; running the job again would kill it again.
+    let result = if event.attempts > event.max_attempts {
+        Err(JobError::Permanent("attempts_exhausted"))
+    } else {
+        dispatch_event(services, event).await
+    };
     match result {
         Ok(()) => {
             sqlx::query(
@@ -199,6 +205,7 @@ async fn finalize_dead_event(
         }
         "export.requested" => {
             if let Ok(export_id) = payload_uuid(event, "export_id") {
+                let _ = std::fs::remove_file(export_temp_path(export_id));
                 sqlx::query(
                     "UPDATE export_requests SET status = 'failed', error_code = $2 \
                      WHERE id = $1 AND status IN ('queued', 'processing')",

@@ -2,8 +2,8 @@
 //
 // The browser-facing API base (`/api/v1`) is on the same origin in every
 // environment; on the server we call the API through an internal URL and
-// explicitly forward only the session cookie plus the browser's Origin header
-// (required by the API's CSRF check for unsafe methods).
+// explicitly forward only the session cookie, the proxy's X-Forwarded-For, and the
+// browser's Origin header (required by the API's CSRF check for unsafe methods).
 
 import { API_INTERNAL_URL, PUBLIC_BASE_URL } from '$app/env/private';
 import { error, redirect, type RequestEvent } from '@sveltejs/kit';
@@ -36,6 +36,10 @@ export async function apiRequest<T>(
   const headers = new Headers({ accept: 'application/json' });
   const cookie = event.request.headers.get('cookie');
   if (cookie) headers.set('cookie', cookie);
+  // The API limits attempts per visitor address. Without this header it only sees
+  // the web server, and one visitor could use up everybody's attempts.
+  const forwardedFor = event.request.headers.get('x-forwarded-for');
+  if (forwardedFor) headers.set('x-forwarded-for', forwardedFor);
 
   const unsafe = method !== 'GET';
   if (unsafe) {

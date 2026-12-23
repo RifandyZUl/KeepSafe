@@ -17,6 +17,7 @@ use keepsafe_application::AppError;
 use keepsafe_application::dto::DownloadPayload;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::Serialize;
+use tokio_util::io::ReaderStream;
 
 use crate::error::{ApiError, ApiResult};
 
@@ -78,15 +79,14 @@ pub fn download_response(payload: DownloadPayload) -> ApiResult<Response> {
             "invalid header value",
         ))
     })?;
-    let length = payload.bytes.len();
-    let mut response = Response::new(Body::from(payload.bytes));
+    let mut response = Response::new(Body::from_stream(ReaderStream::new(payload.body)));
     *response.status_mut() = StatusCode::OK;
     let headers = response.headers_mut();
     headers.insert(header::CONTENT_TYPE, content_type);
     headers.insert(header::CONTENT_DISPOSITION, disposition);
     headers.insert(
         header::CONTENT_LENGTH,
-        HeaderValue::from_str(&length.to_string()).map_err(|_| {
+        HeaderValue::from_str(&payload.size_bytes.to_string()).map_err(|_| {
             ApiError(AppError::internal(
                 "content-length",
                 "invalid content length",

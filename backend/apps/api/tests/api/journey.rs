@@ -105,7 +105,7 @@ async fn full_security_and_privacy_journey() {
         browser_like.json
     );
     // Consume the mail from that registration so later token lookups stay deterministic.
-    let _ = latest_mail_token(&t.mail_dir);
+    let _ = latest_mail_token(&t).await;
 
     // --- Registration & verification --------------------------------------
     let weak = register(&t.app, &email_a, "pendek").await;
@@ -126,13 +126,13 @@ async fn full_security_and_privacy_journey() {
     .await;
     assert_eq!(unknown_field.status, StatusCode::UNPROCESSABLE_ENTITY);
 
-    let before = mail_count(&t.mail_dir);
+    let before = mail_count(&t).await;
     assert_eq!(
         register(&t.app, &email_a, PASSWORD_A).await.status,
         StatusCode::ACCEPTED
     );
-    assert_eq!(mail_count(&t.mail_dir), before + 1);
-    let first_mail = latest_mail_token(&t.mail_dir).0;
+    assert_eq!(mail_count(&t).await, before + 1);
+    let first_mail = latest_mail_token(&t).await.0;
     let email_text = std::fs::read_to_string(&first_mail).expect("mail");
     assert!(email_text.contains("/verify-email?token="));
     assert!(!email_text.contains(PASSWORD_A));
@@ -143,39 +143,39 @@ async fn full_security_and_privacy_journey() {
     assert_eq!(unverified.error_code(), "email_not_verified");
 
     // Re-registering an unverified account rotates the token and invalidates the old one.
-    let first_token = latest_mail_token(&t.mail_dir).1;
+    let first_token = latest_mail_token(&t).await.1;
     assert_eq!(
         register(&t.app, &email_a, PASSWORD_A).await.status,
         StatusCode::ACCEPTED
     );
-    let second_token = latest_mail_token(&t.mail_dir).1;
+    let second_token = latest_mail_token(&t).await.1;
     assert_ne!(first_token, second_token);
     let old_token_resp = send(
         &t.app,
         Method::POST,
         "/api/v1/auth/verify-email",
-        Opts::new().json(&json!({ "token": first_token })),
+        Opts::new().json(&json!({ "token": first_token, "password": PASSWORD_A })),
     )
     .await;
     assert_eq!(old_token_resp.status, StatusCode::BAD_REQUEST);
     assert_eq!(old_token_resp.error_code(), "invalid_token");
-    verify_latest(&t.app, &t.mail_dir).await;
+    verify_latest(&t, PASSWORD_A).await;
     // One-time use.
     let replay = send(
         &t.app,
         Method::POST,
         "/api/v1/auth/verify-email",
-        Opts::new().json(&json!({ "token": second_token })),
+        Opts::new().json(&json!({ "token": second_token, "password": PASSWORD_A })),
     )
     .await;
     assert_eq!(replay.status, StatusCode::BAD_REQUEST);
     assert_eq!(replay.error_code(), "invalid_token");
 
     // Verified re-registration is generic and sends no mail.
-    let before = mail_count(&t.mail_dir);
+    let before = mail_count(&t).await;
     let verified_again = register(&t.app, &email_a, PASSWORD_A).await;
     assert_eq!(verified_again.status, StatusCode::ACCEPTED);
-    assert_eq!(mail_count(&t.mail_dir), before);
+    assert_eq!(mail_count(&t).await, before);
 
     // Login sets a hardened cookie and never returns the raw token in JSON.
     let login_a = login(&t.app, &email_a, PASSWORD_A).await;
@@ -1201,7 +1201,7 @@ async fn full_security_and_privacy_journey() {
     assert_eq!(logout_anon.status, StatusCode::NO_CONTENT);
 
     // Forgot + reset: unknown email is indistinguishable and sends no mail.
-    let before = mail_count(&t.mail_dir);
+    let before = mail_count(&t).await;
     let unknown_forgot = send(
         &t.app,
         Method::POST,
@@ -1210,7 +1210,7 @@ async fn full_security_and_privacy_journey() {
     )
     .await;
     assert_eq!(unknown_forgot.status, StatusCode::ACCEPTED);
-    assert_eq!(mail_count(&t.mail_dir), before);
+    assert_eq!(mail_count(&t).await, before);
 
     let forgot = send(
         &t.app,
@@ -1220,8 +1220,8 @@ async fn full_security_and_privacy_journey() {
     )
     .await;
     assert_eq!(forgot.status, StatusCode::ACCEPTED);
-    assert_eq!(mail_count(&t.mail_dir), before + 1);
-    let (_, reset_token) = latest_mail_token(&t.mail_dir);
+    assert_eq!(mail_count(&t).await, before + 1);
+    let (_, reset_token) = latest_mail_token(&t).await;
     let reset_weak = send(
         &t.app,
         Method::POST,

@@ -84,6 +84,7 @@ docker compose -f infra/deploy/compose.prod.yaml config --quiet
 | `cargo fmt --all -- --check` | Bersih |
 | `cargo clippy --workspace --all-targets -- -D warnings` | Bersih (0 warning) |
 | `cargo test --workspace` (22 Des 2026) | **61 lulus, 0 gagal** — domain 21, application 6, infra 19, API lib 6, integrasi API 9 (termasuk kata sandi bocor/HIBP dan upgrade dari skema 0001) |
+| Perbaikan audit (23 Des 2026) | `cargo test --workspace` **64 lulus**, vitest 22 lulus, smoke 96/96, Playwright 39/39. API, worker, dan web dijalankan langsung di host di belakang Caddy; image Docker dan gladi produksi **belum** diulang |
 | Integrasi `postgres_rate_limiter_enforces_limit_under_concurrency` | **Lulus** — 40 panggilan `PostgresRateLimiter::check` serentak dengan batas 5 → `allowed=5`, `denied=35`, `Retry-After` 1–900 dtk, selesai 1,33 dtk (rata-rata ~33 ms per panggilan; build *debug*, pool 20, PostgreSQL lokal di container). Ini uji kebenaran konkurensi, **bukan** uji beban/throughput produksi |
 | Integrasi `scanner_outage_fails_closed_and_never_serves_the_file` | **Lulus** — `SCANNER_MODE=clamav` diarahkan ke `127.0.0.1:1` (tak terjangkau): unggah PDF diterima `202 scanning`, worker mengulang lalu dead-letter, berkas menjadi `failed`/`scan_unavailable`, unduhan `409 file_not_available`, tidak ada objek `clean/` |
 | `node scripts/check-openapi.mjs` | **Lulus** — 40 operasi di 28 path pada `docs/openapi.yaml` cocok dengan 40 operasi router Axum (`OpenAPI contract OK`) |

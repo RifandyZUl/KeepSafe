@@ -2,6 +2,7 @@
 
 use std::net::SocketAddr;
 use std::process::ExitCode;
+use std::time::Duration;
 
 use keepsafe_api::{AppState, router};
 use keepsafe_infra::settings::Settings;
@@ -26,6 +27,7 @@ async fn run() -> Result<(), String> {
         .map_err(|_| "gagal terhubung ke basis data".to_string())?;
     let services = settings.build_services(pool).await?;
     let bind_addr = settings.bind_addr;
+    let background = services.background.clone();
     let state = AppState::from_settings(&settings, services);
     let app = router(state);
 
@@ -41,6 +43,9 @@ async fn run() -> Result<(), String> {
     .with_graceful_shutdown(shutdown_signal())
     .await
     .map_err(|error| format!("server berhenti karena kesalahan: {error}"))?;
+    // Verification and reset mails may still be on their way.
+    background.close();
+    let _ = tokio::time::timeout(Duration::from_secs(10), background.wait()).await;
     tracing::info!("keepsafe-api stopped");
     Ok(())
 }

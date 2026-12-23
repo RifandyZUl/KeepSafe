@@ -11,6 +11,21 @@
 # renews TLS certificates automatically and redirects HTTP to HTTPS. Keep
 # PUBLIC_BASE_URL (API) and ORIGIN (web) equal to https://<that hostname>.
 
+{
+	# Verification and reset links carry a usable token in the URL. This covers the
+	# access log and proxy errors alike.
+	log {
+		output stdout
+		format filter {
+			request>uri query {
+				replace token REDACTED
+			}
+			request>headers>Referer delete
+			wrap console
+		}
+	}
+}
+
 {$SITE_ADDRESS::80} {
 	encode zstd gzip
 
@@ -35,8 +50,5 @@
 		reverse_proxy {$WEB_UPSTREAM:web:3000}
 	}
 
-	log {
-		output stdout
-		format console
-	}
+	log
 }

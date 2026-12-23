@@ -52,7 +52,7 @@ async fn breached_passwords_are_rejected_and_provider_outage_fails_open() {
         register(&t.app, &email, BREACHED_PASSWORD).await,
         "password",
     );
-    assert_eq!(mail_count(&t.mail_dir), 0);
+    assert_eq!(mail_count(&t).await, 0);
     assert_eq!(
         *seen.lock().unwrap(),
         vec![format!("/range/{BREACHED_PREFIX}")]
@@ -86,7 +86,7 @@ async fn breached_passwords_are_rejected_and_provider_outage_fails_open() {
     let bogus = reset(&"0".repeat(64), BREACHED_PASSWORD).await;
     assert_eq!(bogus.error_code(), "invalid_token");
     assert_eq!(seen.lock().unwrap().len(), lookups);
-    let mails = mail_count(&t.mail_dir);
+    let mails = mail_count(&t).await;
     send(
         &t.app,
         Method::POST,
@@ -94,8 +94,8 @@ async fn breached_passwords_are_rejected_and_provider_outage_fails_open() {
         Opts::new().json(&json!({ "email": email })),
     )
     .await;
-    assert_eq!(mail_count(&t.mail_dir), mails + 1);
-    let (_, token) = latest_mail_token(&t.mail_dir);
+    assert_eq!(mail_count(&t).await, mails + 1);
+    let (_, token) = latest_mail_token(&t).await;
     assert_rejected(reset(&token, BREACHED_PASSWORD).await, "new_password");
     assert_eq!(
         reset(&token, PASSWORD_A2).await.status,

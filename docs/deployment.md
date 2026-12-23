@@ -206,7 +206,11 @@ longgar; jangan dipakai di produksi).
 
 Pastikan `TRUST_PROXY_HOPS=1` hanya bila tepat satu proxy tepercaya berada di
 depan API. Nilai yang salah membuat rate limit berbasis IP dapat dipalsukan atau
-semua pengguna terlihat dari IP proxy.
+semua pengguna terlihat dari IP proxy. Server web meneruskan `X-Forwarded-For` dari
+Caddy ke API, jadi port web jangan dibuka langsung ke publik.
+
+Worker membangun ZIP ekspor di direktori sementaranya; sediakan ruang disk kosong
+minimal sebesar `STORAGE_QUOTA_BYTES`.
 
 ## 7. Penyimpanan objek dan database
 

@@ -42,8 +42,8 @@
     </div>
     <p class="mt-5 text-sm text-ink-soft">
       Belum menerima apa pun setelah beberapa menit? Anda dapat
-      <a class="link font-semibold" href="/register">mendaftar ulang</a> dengan email dan kata
-      sandi yang sama untuk meminta tautan baru. Tautan lama otomatis tidak berlaku.
+      <a class="link font-semibold" href="/register">mendaftar ulang</a> dengan email yang
+      sama untuk meminta tautan baru. Tautan dan kata sandi yang lama tidak berlaku lagi.
     </p>
     <a href="/login" class="btn btn-primary mt-6 w-full">Lanjut ke halaman masuk</a>
   </div>

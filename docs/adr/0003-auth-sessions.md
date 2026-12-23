@@ -35,7 +35,9 @@ sekali pakai ber-hash, rate limit, dan pesan anti-enumerasi.
 6. **Token sekali pakai** — verifikasi email (24 jam) dan reset kata sandi (30
    menit; meminta ulang menggugurkan token sebelumnya). Disimpan sebagai
    SHA-256; dikonsumsi secara atomik (`UPDATE … WHERE used_at IS NULL AND
-   expires_at > now() RETURNING`).
+   expires_at > now() RETURNING`). Verifikasi email juga meminta kata sandi dari
+   pendaftaran terakhir; tanpa itu, orang yang lebih dulu mendaftarkan email milik
+   orang lain bisa mendapat akun yang diaktifkan pemiliknya.
 7. **Anti-enumerasi** — register dan lupa kata sandi selalu `202` dengan pesan
    generik; login salah selalu `401 invalid_credentials`; sumber daya milik
    akun lain selalu `404`.

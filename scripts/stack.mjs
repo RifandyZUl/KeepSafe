@@ -53,7 +53,7 @@ export async function newSession(label) {
   if (registered.status !== 202) throw new Error(`register: HTTP ${registered.status}`);
   const mail = docker('exec', container('api'), 'sh', '-c', 'grep -lF -- "$1" /data/mail/*.eml | xargs cat', 'sh', email);
   const token = mail.match(/token=(\w+)/)[1];
-  await call('POST', '/auth/verify-email', { json: { token } });
+  await call('POST', '/auth/verify-email', { json: { token, password: PASSWORD } });
   const login = await call('POST', '/auth/login', { json: { email, password: PASSWORD } });
   if (login.status !== 200) throw new Error(`login: HTTP ${login.status}`);
   return login.headers.getSetCookie()[0].split(';')[0];

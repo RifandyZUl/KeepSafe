@@ -653,6 +653,33 @@ fn filename_with_extension(raw: &str, content_type: &str) -> String {
     }
 }
 
+/// Per-account storage quota (active files only).
+async fn ensure_quota_tx(
+    services: &Services,
+    tx: &mut Transaction<'_, Postgres>,
+    user_id: Uuid,
+    file_id: Uuid,
+    new_bytes: u64,
+) -> Result<(), AppError> {
+    let used: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(size_bytes), 0)::bigint FROM file_objects \
+         WHERE owner_user_id = $1 AND id <> $2 AND deleted_at IS NULL \
+           AND status IN ('scanning', 'available')",
+    )
+    .bind(user_id)
+    .bind(file_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    if (used as u64).saturating_add(new_bytes) > services.config.storage_quota_bytes {
+        return Err(AppError::new(
+            crate::error::ErrorKind::PayloadTooLarge,
+            "storage_quota_exceeded",
+            "Kuota penyimpanan akun tidak cukup untuk berkas ini.",
+        ));
+    }
+    Ok(())
+}
+
 /// Accept the raw bytes of a previously reserved document.
 ///
 /// The body size is enforced by the HTTP layer while reading; this function
@@ -726,23 +753,8 @@ pub async fn upload_content(
         ));
     };
 
-    // Per-account storage quota (active files only).
-    let used: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(size_bytes), 0)::bigint FROM file_objects \
-         WHERE owner_user_id = $1 AND id <> $2 AND deleted_at IS NULL \
-           AND status IN ('scanning', 'available')",
-    )
-    .bind(auth.user_id)
-    .bind(file_id)
-    .fetch_one(&mut *tx)
-    .await?;
-    if (used as u64).saturating_add(bytes.len() as u64) > services.config.storage_quota_bytes {
-        return Err(AppError::new(
-            crate::error::ErrorKind::PayloadTooLarge,
-            "storage_quota_exceeded",
-            "Kuota penyimpanan akun tidak cukup untuk berkas ini.",
-        ));
-    }
+    // Refuse early, before the file is stored.
+    ensure_quota_tx(services, &mut tx, auth.user_id, file_id, bytes.len() as u64).await?;
 
     let filename = match raw_filename {
         Some(raw) if !raw.trim().is_empty() => filename_with_extension(&raw, content_type),
@@ -760,6 +772,19 @@ pub async fn upload_content(
         return Err(AppError::unavailable(
             "Penyimpanan berkas sedang tidak tersedia. Coba lagi.",
         ));
+    }
+
+    // Decide again with the account locked: parallel uploads could all have passed
+    // the first check. Locking only now keeps the slow storage write outside.
+    sqlx::query("SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE")
+        .bind(auth.user_id)
+        .execute(&mut *tx)
+        .await?;
+    if let Err(error) =
+        ensure_quota_tx(services, &mut tx, auth.user_id, file_id, bytes.len() as u64).await
+    {
+        let _ = services.storage.delete(&quarantine_key).await;
+        return Err(error);
     }
 
     let updated: Option<DateTime<Utc>> = sqlx::query_scalar(
@@ -849,8 +874,8 @@ pub async fn download_document(
         ));
     }
     let content_type = content_type.unwrap_or_else(|| "application/octet-stream".to_string());
-    let bytes = match services.storage.get(&object_key).await {
-        Ok(bytes) => bytes,
+    let (body, object_size) = match services.storage.open(&object_key).await {
+        Ok(object) => object,
         Err(error) => {
             tracing::error!(error = %error, document_id = %document_id, "available file object could not be read");
             return Err(AppError::unavailable(
@@ -859,7 +884,7 @@ pub async fn download_document(
         }
     };
     if let Some(expected) = size_bytes
-        && bytes.len() as i64 != expected
+        && object_size as i64 != expected
     {
         tracing::error!(document_id = %document_id, "file object size mismatch");
         return Err(AppError::unavailable(
@@ -879,7 +904,8 @@ pub async fn download_document(
 
     let filename = filename.unwrap_or_else(|| format!("dokumen.{}", extension_for(&content_type)));
     Ok(DownloadPayload {
-        bytes,
+        body,
+        size_bytes: object_size,
         content_type: content_type.clone(),
         filename: ascii_fallback_filename(&filename, &content_type),
         filename_utf8: filename,

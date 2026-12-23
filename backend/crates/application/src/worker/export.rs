@@ -1,6 +1,8 @@
 //! Protected data export (ZIP).
 
-use std::io::{Cursor, Write};
+use std::fs::File;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
 use keepsafe_domain::file::{FileStatus, ascii_fallback_filename};
@@ -64,6 +66,12 @@ struct ExportWarrantyRow {
     created_at: DateTime<Utc>,
 }
 
+/// The ZIP is built on disk because it can be as large as the storage quota. The
+/// fixed name lets a retry overwrite what a killed attempt left behind.
+pub(super) fn export_temp_path(export_id: Uuid) -> PathBuf {
+    std::env::temp_dir().join(format!("keepsafe-export-{export_id}.zip"))
+}
+
 pub(super) async fn handle_export(services: &Services, export_id: Uuid) -> Result<(), JobError> {
     let row: Option<(String, Uuid, String, String, DateTime<Utc>)> = sqlx::query_as(
         "SELECT e.status, e.user_id, u.email, u.timezone, u.created_at \
@@ -85,18 +93,28 @@ pub(super) async fn handle_export(services: &Services, export_id: Uuid) -> Resul
         .await
         .map_err(|_| JobError::Retry("database_unavailable"))?;
 
-    let zip_bytes = build_export_zip(services, user_id, &email, &timezone, user_created_at).await?;
-    let size_bytes = zip_bytes.len() as i64;
+    let zip_path = export_temp_path(export_id);
     let object_key = format!("{EXPORT_OBJECT_PREFIX}{export_id}.zip");
-    services
-        .storage
-        .put(
-            &object_key,
-            bytes::Bytes::from(zip_bytes),
-            "application/zip",
+    let stored = async {
+        let size_bytes = build_export_zip(
+            services,
+            &zip_path,
+            user_id,
+            &email,
+            &timezone,
+            user_created_at,
         )
-        .await
-        .map_err(|_| JobError::Retry("storage_unavailable"))?;
+        .await?;
+        services
+            .storage
+            .put_file(&object_key, &zip_path, "application/zip")
+            .await
+            .map_err(|_| JobError::Retry("storage_unavailable"))?;
+        Ok(size_bytes)
+    }
+    .await;
+    let _ = std::fs::remove_file(&zip_path);
+    let size_bytes: i64 = stored?;
 
     let ttl_hours = services.config.export_ttl_hours as i32;
     let updated = sqlx::query(
@@ -132,11 +150,12 @@ fn zip_err(_: zip::result::ZipError) -> JobError {
 
 async fn build_export_zip(
     services: &Services,
+    zip_path: &Path,
     user_id: Uuid,
     email: &str,
     timezone: &str,
     user_created_at: DateTime<Utc>,
-) -> Result<Vec<u8>, JobError> {
+) -> Result<i64, JobError> {
     let db = || JobError::Retry("database_unavailable");
     let items: Vec<ExportItemRow> = sqlx::query_as(
         "SELECT id, name, description, purchased_on, price, currency, merchant, created_at \
@@ -212,152 +231,153 @@ async fn build_export_zip(
 
     let mut options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
 
-    let mut cursor = Cursor::new(Vec::new());
-    {
-        let mut zip = ZipWriter::new(&mut cursor);
-        zip.start_file("metadata.json", options).map_err(zip_err)?;
-        let metadata_bytes = serde_json::to_vec_pretty(&metadata)
-            .map_err(|_| JobError::Permanent("export_encode_failed"))?;
-        zip.write_all(&metadata_bytes)
-            .map_err(|_| JobError::Permanent("export_archive_failed"))?;
+    let file = File::create(zip_path).map_err(|_| JobError::Retry("export_temp_unavailable"))?;
+    let mut zip = ZipWriter::new(file);
+    zip.start_file("metadata.json", options).map_err(zip_err)?;
+    let metadata_bytes = serde_json::to_vec_pretty(&metadata)
+        .map_err(|_| JobError::Permanent("export_encode_failed"))?;
+    zip.write_all(&metadata_bytes)
+        .map_err(|_| JobError::Permanent("export_archive_failed"))?;
 
-        // items.csv
-        let mut items_csv = csv::Writer::from_writer(Vec::new());
+    // items.csv
+    let mut items_csv = csv::Writer::from_writer(Vec::new());
+    items_csv
+        .write_record([
+            "id",
+            "name",
+            "description",
+            "purchased_on",
+            "price",
+            "currency",
+            "merchant",
+            "created_at",
+        ])
+        .map_err(|_| JobError::Permanent("export_encode_failed"))?;
+    for item in &items {
         items_csv
-            .write_record([
-                "id",
-                "name",
-                "description",
-                "purchased_on",
-                "price",
-                "currency",
-                "merchant",
-                "created_at",
-            ])
+            .serialize((
+                item.id.to_string(),
+                &item.name,
+                &item.description,
+                item.purchased_on.map(|d| d.to_string()),
+                item.price.map(|p| format!("{p:.2}")),
+                &item.currency,
+                &item.merchant,
+                item.created_at.to_rfc3339(),
+            ))
             .map_err(|_| JobError::Permanent("export_encode_failed"))?;
-        for item in &items {
-            items_csv
-                .serialize((
-                    item.id.to_string(),
-                    &item.name,
-                    &item.description,
-                    item.purchased_on.map(|d| d.to_string()),
-                    item.price.map(|p| format!("{p:.2}")),
-                    &item.currency,
-                    &item.merchant,
-                    item.created_at.to_rfc3339(),
-                ))
-                .map_err(|_| JobError::Permanent("export_encode_failed"))?;
-        }
-        zip.start_file("items.csv", options).map_err(zip_err)?;
-        zip.write_all(
-            &items_csv
-                .into_inner()
-                .map_err(|_| JobError::Permanent("export_encode_failed"))?,
-        )
-        .map_err(|_| JobError::Permanent("export_archive_failed"))?;
-
-        // documents.csv
-        let mut docs_csv = csv::Writer::from_writer(Vec::new());
-        docs_csv
-            .write_record([
-                "id",
-                "title",
-                "category",
-                "item_id",
-                "file_status",
-                "original_filename",
-                "content_type",
-                "size_bytes",
-                "sha256_hex",
-                "created_at",
-            ])
-            .map_err(|_| JobError::Permanent("export_encode_failed"))?;
-        for doc in &documents {
-            docs_csv
-                .serialize((
-                    doc.id.to_string(),
-                    &doc.title,
-                    &doc.category,
-                    doc.item_id.map(|id| id.to_string()),
-                    &doc.status,
-                    &doc.original_filename,
-                    &doc.content_type,
-                    doc.size_bytes,
-                    doc.sha256.as_ref().map(hex::encode),
-                    doc.created_at.to_rfc3339(),
-                ))
-                .map_err(|_| JobError::Permanent("export_encode_failed"))?;
-        }
-        zip.start_file("documents.csv", options).map_err(zip_err)?;
-        zip.write_all(
-            &docs_csv
-                .into_inner()
-                .map_err(|_| JobError::Permanent("export_encode_failed"))?,
-        )
-        .map_err(|_| JobError::Permanent("export_archive_failed"))?;
-
-        // warranties.csv
-        let mut warranties_csv = csv::Writer::from_writer(Vec::new());
-        warranties_csv
-            .write_record([
-                "id",
-                "item_id",
-                "provider",
-                "start_date",
-                "end_date",
-                "terms",
-                "created_at",
-            ])
-            .map_err(|_| JobError::Permanent("export_encode_failed"))?;
-        for warranty in &warranties {
-            warranties_csv
-                .serialize((
-                    warranty.id.to_string(),
-                    warranty.item_id.to_string(),
-                    &warranty.provider,
-                    warranty.start_date.map(|d| d.to_string()),
-                    warranty.end_date.map(|d| d.to_string()),
-                    &warranty.terms,
-                    warranty.created_at.to_rfc3339(),
-                ))
-                .map_err(|_| JobError::Permanent("export_encode_failed"))?;
-        }
-        zip.start_file("warranties.csv", options).map_err(zip_err)?;
-        zip.write_all(
-            &warranties_csv
-                .into_inner()
-                .map_err(|_| JobError::Permanent("export_encode_failed"))?,
-        )
-        .map_err(|_| JobError::Permanent("export_archive_failed"))?;
-
-        // Original files (only fully scanned/available objects).
-        for doc in &documents {
-            if doc.status != FileStatus::Available.as_str() {
-                continue;
-            }
-            let bytes = services
-                .storage
-                .get(&doc.object_key)
-                .await
-                .map_err(|_| JobError::Retry("storage_unavailable"))?;
-            let filename = doc
-                .original_filename
-                .clone()
-                .unwrap_or_else(|| "dokumen".to_string());
-            let safe = ascii_fallback_filename(
-                &filename,
-                doc.content_type
-                    .as_deref()
-                    .unwrap_or("application/octet-stream"),
-            );
-            options = options.large_file(true);
-            zip.start_file(format!("files/{}-{}", doc.id, safe), options)
-                .map_err(zip_err)?;
-            zip.write_all(&bytes)
-                .map_err(|_| JobError::Permanent("export_archive_failed"))?;
-        }
-        zip.finish().map_err(zip_err)?;
     }
-    Ok(cursor.into_inner())
+    zip.start_file("items.csv", options).map_err(zip_err)?;
+    zip.write_all(
+        &items_csv
+            .into_inner()
+            .map_err(|_| JobError::Permanent("export_encode_failed"))?,
+    )
+    .map_err(|_| JobError::Permanent("export_archive_failed"))?;
+
+    // documents.csv
+    let mut docs_csv = csv::Writer::from_writer(Vec::new());
+    docs_csv
+        .write_record([
+            "id",
+            "title",
+            "category",
+            "item_id",
+            "file_status",
+            "original_filename",
+            "content_type",
+            "size_bytes",
+            "sha256_hex",
+            "created_at",
+        ])
+        .map_err(|_| JobError::Permanent("export_encode_failed"))?;
+    for doc in &documents {
+        docs_csv
+            .serialize((
+                doc.id.to_string(),
+                &doc.title,
+                &doc.category,
+                doc.item_id.map(|id| id.to_string()),
+                &doc.status,
+                &doc.original_filename,
+                &doc.content_type,
+                doc.size_bytes,
+                doc.sha256.as_ref().map(hex::encode),
+                doc.created_at.to_rfc3339(),
+            ))
+            .map_err(|_| JobError::Permanent("export_encode_failed"))?;
+    }
+    zip.start_file("documents.csv", options).map_err(zip_err)?;
+    zip.write_all(
+        &docs_csv
+            .into_inner()
+            .map_err(|_| JobError::Permanent("export_encode_failed"))?,
+    )
+    .map_err(|_| JobError::Permanent("export_archive_failed"))?;
+
+    // warranties.csv
+    let mut warranties_csv = csv::Writer::from_writer(Vec::new());
+    warranties_csv
+        .write_record([
+            "id",
+            "item_id",
+            "provider",
+            "start_date",
+            "end_date",
+            "terms",
+            "created_at",
+        ])
+        .map_err(|_| JobError::Permanent("export_encode_failed"))?;
+    for warranty in &warranties {
+        warranties_csv
+            .serialize((
+                warranty.id.to_string(),
+                warranty.item_id.to_string(),
+                &warranty.provider,
+                warranty.start_date.map(|d| d.to_string()),
+                warranty.end_date.map(|d| d.to_string()),
+                &warranty.terms,
+                warranty.created_at.to_rfc3339(),
+            ))
+            .map_err(|_| JobError::Permanent("export_encode_failed"))?;
+    }
+    zip.start_file("warranties.csv", options).map_err(zip_err)?;
+    zip.write_all(
+        &warranties_csv
+            .into_inner()
+            .map_err(|_| JobError::Permanent("export_encode_failed"))?,
+    )
+    .map_err(|_| JobError::Permanent("export_archive_failed"))?;
+
+    // Original files (only fully scanned/available objects).
+    for doc in &documents {
+        if doc.status != FileStatus::Available.as_str() {
+            continue;
+        }
+        let bytes = services
+            .storage
+            .get(&doc.object_key)
+            .await
+            .map_err(|_| JobError::Retry("storage_unavailable"))?;
+        let filename = doc
+            .original_filename
+            .clone()
+            .unwrap_or_else(|| "dokumen".to_string());
+        let safe = ascii_fallback_filename(
+            &filename,
+            doc.content_type
+                .as_deref()
+                .unwrap_or("application/octet-stream"),
+        );
+        options = options.large_file(true);
+        zip.start_file(format!("files/{}-{}", doc.id, safe), options)
+            .map_err(zip_err)?;
+        zip.write_all(&bytes)
+            .map_err(|_| JobError::Permanent("export_archive_failed"))?;
+    }
+    let file = zip.finish().map_err(zip_err)?;
+    let metadata = file
+        .metadata()
+        .map_err(|_| JobError::Retry("export_temp_unavailable"))?;
+    Ok(metadata.len() as i64)
 }

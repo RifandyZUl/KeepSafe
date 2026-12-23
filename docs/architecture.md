@@ -126,7 +126,8 @@ Dijalankan untuk setiap permintaan di bawah `/api/v1`:
   selubung galat yang sama.
 - `ClientIp` menghormati `TRUST_PROXY_HOPS`: hanya bila jumlah hop > 0 alamat
   diambil dari `X-Forwarded-For` dari kanan sebanyak hop, selain itu memakai
-  alamat peer TCP.
+  alamat peer TCP. Server web meneruskan header itu apa adanya, sehingga formulir
+  yang diproses SvelteKit tetap dibatasi per pengunjung.
 
 ### 4.6 Penanganan galat
 
@@ -150,12 +151,14 @@ mencatat detail ke log (`tracing::error!`) dan mengembalikan pesan generik.
   `expires_at`. `Max-Age` cookie mengikuti sisa waktu absolut.
 - **Token sekali pakai** (`auth_tokens`): verifikasi email (24 jam) dan reset
   kata sandi (30 menit). Disimpan sebagai hash; dikonsumsi dengan `UPDATE …
-  WHERE used_at IS NULL AND expires_at > now() RETURNING`.
+  WHERE used_at IS NULL AND expires_at > now() RETURNING`. Verifikasi juga meminta
+  kata sandi dari pendaftaran terakhir.
 - **Rotasi/revocation**: reset kata sandi mencabut semua sesi; ubah kata sandi
   mencabut semua sesi lain; pengguna dapat mencabut sesi tertentu atau semua
   sesi. Menghapus akun mencabut semuanya.
 - **Anti-enumerasi**: register dan lupa kata sandi selalu `202` dengan pesan
-  generik; login salah selalu `401` yang sama; sesi milik orang lain `404`.
+  generik, dan akun serta email diproses setelah respons agar waktunya sama; login
+  salah selalu `401` yang sama; sesi milik orang lain `404`.
 
 Rincian: [adr/0003-auth-sessions.md](adr/0003-auth-sessions.md).
 
@@ -272,7 +275,7 @@ statusnya. Worker (`backend/apps/worker`, logika di `application::worker`):
 `POST /privacy/export` memverifikasi ulang kata sandi (rate limit
 `reauth:user` 5/15 menit dan `export:user` 3/jam), menolak bila ada ekspor
 aktif, lalu menulis `export_requests(queued)` + `export.requested`. Worker
-membangun ZIP di memori dan menaruhnya di `exports/{export_id}.zip`, lalu
+membangun ZIP di berkas sementara lalu menaruhnya di `exports/{export_id}.zip`, lalu
 menandai `ready` dengan `expires_at = now() + EXPORT_TTL_HOURS`. ZIP berisi:
 
 - `metadata.json` — akun, barang, dokumen, garansi, pengingat;
@@ -305,7 +308,7 @@ untuk pelacakan; kebijakan retensinya ada di
 | Satu origin & satu instance worker/API di compose | Tidak ada HA bawaan | Jalankan beberapa replika; worker sudah aman konkuren via `SKIP LOCKED`; API multi-instance memakai `RATE_LIMIT_DRIVER=postgres` |
 | Tugas retensi menghapus per tabel tanpa batch | Pada tabel raksasa satu `DELETE` bisa lama dan menahan lock | Pantau durasi saat pertama di produksi; tambahkan batch/partisi bila volume besar |
 | Pemeriksaan HIBP *fail-open* | Bila layanan tak terjangkau, kata sandi bocor bisa lolos; hanya blocklist offline yang berlaku | Pantau log `breached-password check skipped` |
-| Ekspor dibangun di memori | Puncak memori worker sebesar ukuran ZIP | Stream ZIP ke disk/objek untuk akun besar |
+| Ekspor dibangun di direktori sementara | Worker butuh ruang disk kosong sebesar `STORAGE_QUOTA_BYTES` | Tambah ruang disk bila kuota dinaikkan |
 | Deteksi PDF/JPEG/PNG dilakukan sebelum ClamAV oleh scanner builtin (dev) | Bukan antivirus umum | Produksi wajib `SCANNER_MODE=clamav` |
 
 ## 10. Frontend

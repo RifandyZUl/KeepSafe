@@ -133,8 +133,9 @@ paths:
         dan zona waktu IANA. Respons **selalu** `202` dengan pesan generik bila
         input valid, sehingga tidak dapat dipakai menebak akun terdaftar. Bila
         email sudah terverifikasi, tidak ada email yang dikirim. Bila belum
-        terverifikasi, token verifikasi baru dikirim (berlaku 24 jam, sekali
-        pakai, hanya hash yang disimpan).
+        terverifikasi, kata sandi dan zona waktu diganti dengan yang terbaru dan
+        token verifikasi baru dikirim (berlaku 24 jam, sekali pakai, hanya hash
+        yang disimpan). Akun dan email diproses setelah respons.
       security: []
       requestBody:
         required: true
@@ -153,7 +154,11 @@ paths:
   /auth/verify-email:
     post:
       tags: [Auth]
-      summary: Verifikasi email dengan token sekali pakai
+      summary: Verifikasi email dengan token sekali pakai dan kata sandi
+      description: |
+        Kata sandi dari pendaftaran terakhir wajib cocok, agar pemilik email tidak
+        mengaktifkan akun yang didaftarkan orang lain. Kata sandi salah
+        menghasilkan `422` dan tautan tetap berlaku.
       security: []
       requestBody:
         required: true
@@ -169,6 +174,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorEnvelope" }
         "422": { $ref: "#/components/responses/ValidationError" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
 
   /auth/login:
     post:
@@ -1050,9 +1056,12 @@ components:
     VerifyEmailInput:
       type: object
       additionalProperties: false
-      required: [token]
+      required: [token, password]
       properties:
         token: { type: string, maxLength: 256 }
+        password:
+          type: string
+          description: Kata sandi dari pendaftaran terakhir untuk email ini.
 
     LoginInput:
       type: object

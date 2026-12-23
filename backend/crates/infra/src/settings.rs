@@ -528,6 +528,7 @@ impl Settings {
             scanner,
             mailer,
             hasher,
+            background: Default::default(),
             rate_limiter,
             breach_checker,
             config: std::sync::Arc::new(self.app_config()),

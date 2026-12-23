@@ -1,6 +1,6 @@
 //! Test application, HTTP helpers, and shared fixtures.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use axum::Router;
 use axum::body::Body;
@@ -208,8 +208,16 @@ pub fn hex_token_in(text: &str) -> Option<String> {
     (token.len() >= 32).then_some(token)
 }
 
-pub fn latest_mail_token(mail_dir: &Path) -> (PathBuf, String) {
-    let mut entries: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(mail_dir)
+/// Mail is sent after the response; wait until that work is done.
+async fn settle(t: &TestApp) {
+    t.services.background.close();
+    t.services.background.wait().await;
+    t.services.background.reopen();
+}
+
+pub async fn latest_mail_token(t: &TestApp) -> (PathBuf, String) {
+    settle(t).await;
+    let mut entries: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(&t.mail_dir)
         .expect("mail dir")
         .filter_map(|entry| entry.ok())
         .map(|entry| {
@@ -227,8 +235,9 @@ pub fn latest_mail_token(mail_dir: &Path) -> (PathBuf, String) {
     (path, token)
 }
 
-pub fn mail_count(mail_dir: &Path) -> usize {
-    std::fs::read_dir(mail_dir)
+pub async fn mail_count(t: &TestApp) -> usize {
+    settle(t).await;
+    std::fs::read_dir(&t.mail_dir)
         .map(|entries| entries.count())
         .unwrap_or(0)
 }
@@ -243,15 +252,19 @@ pub async fn register(app: &Router, email: &str, password: &str) -> Resp {
     .await
 }
 
-pub async fn verify_latest(app: &Router, mail_dir: &Path) -> String {
-    let (_, token) = latest_mail_token(mail_dir);
-    let response = send(
+pub async fn verify(app: &Router, token: &str, password: &str) -> Resp {
+    send(
         app,
         Method::POST,
         "/api/v1/auth/verify-email",
-        Opts::new().json(&json!({ "token": token })),
+        Opts::new().json(&json!({ "token": token, "password": password })),
     )
-    .await;
+    .await
+}
+
+pub async fn verify_latest(t: &TestApp, password: &str) -> String {
+    let (_, token) = latest_mail_token(t).await;
+    let response = verify(&t.app, &token, password).await;
     assert_eq!(
         response.status,
         StatusCode::NO_CONTENT,
@@ -275,7 +288,7 @@ pub async fn login(app: &Router, email: &str, password: &str) -> Resp {
 pub async fn create_user(t: &TestApp, email: &str, password: &str) -> (Uuid, String) {
     let response = register(&t.app, email, password).await;
     assert_eq!(response.status, StatusCode::ACCEPTED);
-    verify_latest(&t.app, &t.mail_dir).await;
+    verify_latest(t, password).await;
     let response = login(&t.app, email, password).await;
     assert_eq!(
         response.status,

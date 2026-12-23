@@ -175,7 +175,7 @@ pub async fn download_export(
     let Some(object_key) = object_key else {
         return Err(AppError::not_found());
     };
-    let bytes = services.storage.get(&object_key).await.map_err(|_| {
+    let (body, size_bytes) = services.storage.open(&object_key).await.map_err(|_| {
         AppError::unavailable("Paket ekspor sementara tidak dapat diakses. Coba lagi.")
     })?;
 
@@ -191,7 +191,8 @@ pub async fn download_export(
     .await;
     let filename = format!("keepsafe-export-{}.zip", Utc::now().format("%Y%m%d"));
     Ok(DownloadPayload {
-        bytes,
+        body,
+        size_bytes,
         content_type: "application/zip".to_string(),
         filename: filename.clone(),
         filename_utf8: filename,

@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use sqlx::PgPool;
+use tokio_util::task::TaskTracker;
 
 use crate::error::AppError;
 use crate::ports::{
@@ -39,6 +40,9 @@ pub struct Services {
     /// `None` when `HIBP_ENABLED=false`; the offline blocklist always applies.
     pub breach_checker: Option<Arc<dyn BreachedPasswordChecker>>,
     pub config: Arc<AppConfig>,
+    /// Work that finishes after the response, so its duration reveals nothing.
+    /// The API waits for it on shutdown.
+    pub background: TaskTracker,
 }
 
 impl Services {

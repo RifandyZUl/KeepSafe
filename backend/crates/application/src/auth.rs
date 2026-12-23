@@ -142,20 +142,46 @@ pub async fn register(
         .reject_breached_password("password", &input.password)
         .await?;
 
+    // Hashing and everything after it are the same for every address, and the
+    // rest runs after the response, so its timing cannot reveal an account.
+    let password_hash = services
+        .hasher
+        .hash(input.password)
+        .await
+        .map_err(|error| AppError::internal("password hash", error))?;
+    let task_services = services.clone();
+    let request_id = request_id.to_string();
+    services.background.spawn(async move {
+        // Failures are logged where the `AppError` is built.
+        let _ = finish_registration(
+            &task_services,
+            &email,
+            &password_hash,
+            &timezone,
+            &request_id,
+        )
+        .await;
+    });
+    Ok(())
+}
+
+async fn finish_registration(
+    services: &Services,
+    email: &str,
+    password_hash: &str,
+    timezone: &str,
+    request_id: &str,
+) -> Result<(), AppError> {
     let existing: Option<(Uuid, Option<chrono::DateTime<Utc>>)> =
         sqlx::query_as("SELECT id, email_verified_at FROM users WHERE email = $1")
-            .bind(&email)
+            .bind(email)
             .fetch_optional(&services.pool)
             .await?;
-
-    let (user_id, token_raw, is_new) = match existing {
-        Some((_user_id, Some(_))) => {
-            // Verified account: return the same generic response. Never send a
-            // verification link to an already-verified address.
-            return Ok(());
-        }
+    let mut tx = services.pool.begin().await?;
+    let user_id = match existing {
+        // Never send a verification link to an already-verified address.
+        Some((_, Some(_))) => return Ok(()),
         Some((user_id, None)) => {
-            let mut tx = services.pool.begin().await?;
             sqlx::query(
                 "UPDATE auth_tokens SET used_at = now() \
                  WHERE user_id = $1 AND purpose = 'email_verify' AND used_at IS NULL",
@@ -163,44 +189,41 @@ pub async fn register(
             .bind(user_id)
             .execute(&mut *tx)
             .await?;
-            let raw = insert_token_tx(
-                &mut tx,
-                user_id,
-                "email_verify",
-                Duration::hours(VERIFY_TOKEN_TTL_HOURS),
+            // The latest registration wins: a stranger who registered this
+            // address first must not keep their password on it.
+            let updated = sqlx::query(
+                "UPDATE users SET password_hash = $2, timezone = $3, updated_at = now() \
+                 WHERE id = $1 AND email_verified_at IS NULL AND deleted_at IS NULL",
             )
+            .bind(user_id)
+            .bind(password_hash)
+            .bind(timezone)
+            .execute(&mut *tx)
             .await?;
-            tx.commit().await?;
-            (user_id, raw, false)
+            if updated.rows_affected() == 0 {
+                return Ok(());
+            }
+            user_id
         }
-        None => {
-            let password_hash = services
-                .hasher
-                .hash(input.password)
-                .await
-                .map_err(|error| AppError::internal("password hash", error))?;
-            let mut tx = services.pool.begin().await?;
-            let user_id: Uuid = sqlx::query_scalar(
-                "INSERT INTO users (email, password_hash, timezone) VALUES ($1, $2, $3) RETURNING id",
-            )
-            .bind(&email)
-            .bind(&password_hash)
-            .bind(&timezone)
-            .fetch_one(&mut *tx)
-            .await?;
-            let raw = insert_token_tx(
-                &mut tx,
-                user_id,
-                "email_verify",
-                Duration::hours(VERIFY_TOKEN_TTL_HOURS),
-            )
-            .await?;
-            tx.commit().await?;
-            (user_id, raw, true)
-        }
+        None => sqlx::query_scalar(
+            "INSERT INTO users (email, password_hash, timezone) VALUES ($1, $2, $3) RETURNING id",
+        )
+        .bind(email)
+        .bind(password_hash)
+        .bind(timezone)
+        .fetch_one(&mut *tx)
+        .await?,
     };
+    let token_raw = insert_token_tx(
+        &mut tx,
+        user_id,
+        "email_verify",
+        Duration::hours(VERIFY_TOKEN_TTL_HOURS),
+    )
+    .await?;
+    tx.commit().await?;
 
-    if is_new {
+    if existing.is_none() {
         audit::record(
             &services.pool,
             Some(user_id),
@@ -215,13 +238,14 @@ pub async fn register(
 
     let link = services.link(&format!("/verify-email?token={token_raw}"));
     let body = format!(
-        "Halo,\n\nBuka tautan berikut untuk memverifikasi email Anda di KeepSafe:\n{link}\n\n\
+        "Halo,\n\nBuka tautan berikut, lalu masukkan kata sandi yang Anda daftarkan untuk memverifikasi \
+         email Anda di KeepSafe:\n{link}\n\n\
          Tautan ini berlaku 24 jam dan hanya dapat digunakan satu kali.\n\
          Jika Anda tidak membuat akun, abaikan email ini.\n"
     );
     send_mail(
         services,
-        &email,
+        email,
         "Verifikasi email KeepSafe",
         &body,
         "email_verify",
@@ -231,16 +255,46 @@ pub async fn register(
 }
 
 /// Consume a one-time email verification token.
+///
+/// The password from the latest registration is required too. Otherwise a
+/// stranger could register someone else's address and have the owner activate
+/// it, with the stranger's password, by opening the link.
 pub async fn verify_email(
     services: &Services,
     input: VerifyEmailInput,
+    client_ip: &str,
     request_id: &str,
 ) -> Result<(), AppError> {
     let token = input.token.trim();
     if token.is_empty() || token.len() > 256 {
         return Err(AppError::invalid_token());
     }
+    services.enforce_rate_limit("login:ip", client_ip).await?;
     let hash = sha256_bytes(token.as_bytes());
+    let password_hash: Option<String> = sqlx::query_scalar(
+        "SELECT u.password_hash FROM auth_tokens t JOIN users u ON u.id = t.user_id \
+         WHERE t.token_hash = $1 AND t.purpose = 'email_verify' AND t.used_at IS NULL \
+           AND t.expires_at > now() AND u.deleted_at IS NULL",
+    )
+    .bind(&hash)
+    .fetch_optional(&services.pool)
+    .await?;
+    let password_hash = password_hash.ok_or_else(AppError::invalid_token)?;
+    // A mistyped password leaves the link usable.
+    if !services
+        .hasher
+        .verify(input.password, password_hash)
+        .await
+        .map_err(|error| AppError::internal("password verify", error))?
+    {
+        return Err(AppError::validation_one(
+            "password",
+            "Kata sandi tidak sama dengan pendaftaran terakhir. Coba lagi atau daftar ulang.",
+        ));
+    }
+
+    // Re-registering marks the token used, so the password checked above is
+    // still the current one when this succeeds.
     let mut tx = services.pool.begin().await?;
     let user_id: Option<Uuid> = sqlx::query_scalar(
         "UPDATE auth_tokens SET used_at = now() \
@@ -465,10 +519,24 @@ pub async fn forgot_password(
     }
     services.enforce_rate_limit("forgot:email", &email).await?;
 
+    // After the response, so its timing cannot reveal whether the account exists.
+    let task_services = services.clone();
+    let request_id = request_id.to_string();
+    services.background.spawn(async move {
+        let _ = send_password_reset(&task_services, &email, &request_id).await;
+    });
+    Ok(())
+}
+
+async fn send_password_reset(
+    services: &Services,
+    email: &str,
+    request_id: &str,
+) -> Result<(), AppError> {
     let user: Option<(Uuid,)> = sqlx::query_as(
         "SELECT id FROM users WHERE email = $1 AND email_verified_at IS NOT NULL AND deleted_at IS NULL",
     )
-    .bind(&email)
+    .bind(email)
     .fetch_optional(&services.pool)
     .await?;
     let Some((user_id,)) = user else {
@@ -512,7 +580,7 @@ pub async fn forgot_password(
     );
     send_mail(
         services,
-        &email,
+        email,
         "Atur ulang kata sandi KeepSafe",
         &body,
         "password_reset",

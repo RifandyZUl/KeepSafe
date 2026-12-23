@@ -158,9 +158,9 @@ let token = null;
   const html = await unverifiedLogin.text();
   check('login before verification refused', unverifiedLogin.status !== 303 && html.includes('Belum terverifikasi') || html.includes('verifikasi'), String(unverifiedLogin.status));
 
-  const verify = await call('POST', '/api/v1/auth/verify-email', { json: { token } });
+  const verify = await call('POST', '/api/v1/auth/verify-email', { json: { token, password } });
   check('verify-email 204', verify.status === 204, String(verify.status));
-  const replay = await call('POST', '/api/v1/auth/verify-email', { json: { token } });
+  const replay = await call('POST', '/api/v1/auth/verify-email', { json: { token, password } });
   check('verify-email replay rejected 400/410', [400, 404, 409, 410, 422].includes(replay.status), String(replay.status));
 }
 
@@ -396,7 +396,7 @@ let docId = null;
     const m = otherMail.match(/verify-email\?token=([A-Za-z0-9_\-%]+)/);
     if (m) otherToken = decodeURIComponent(m[1]);
   }
-  const vr = await call('POST', '/api/v1/auth/verify-email', { json: { token: otherToken } });
+  const vr = await call('POST', '/api/v1/auth/verify-email', { json: { token: otherToken, password } });
   const login2 = await call('POST', '/api/v1/auth/login', { json: { email: otherEmail, password } });
   const cookie2 = login2.headers.getSetCookie().find((c) => c.startsWith(`${COOKIE_NAME}=`))?.split(';')[0];
   const idor = await call('GET', `/api/v1/privacy/export/${exportId}`, { cookie: cookie2 });
