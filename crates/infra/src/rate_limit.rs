@@ -145,7 +145,9 @@ impl RateLimiter for InMemoryRateLimiter {
 ///
 /// One atomic `INSERT ... ON CONFLICT DO UPDATE ... RETURNING` both increments
 /// the bucket and reports the post-increment count, so concurrent requests on
-/// different API instances cannot race past the limit.
+/// different API instances cannot race past the limit. Buckets that are already
+/// full are rejected by a plain read first: a flood against one key would
+/// otherwise queue on its row lock and drain the connection pool.
 pub struct PostgresRateLimiter {
     pool: PgPool,
     rules: RateLimitRules,
@@ -191,6 +193,26 @@ impl RateLimiter for PostgresRateLimiter {
         let rule = self.rules.rule_for(scope);
         let bucket_key = Self::bucket_key(scope, key);
         let window_secs = rule.window.as_secs_f64();
+        let full: Result<Option<i64>, sqlx::Error> = sqlx::query_scalar(
+            "SELECT GREATEST(1, CEIL(EXTRACT(EPOCH FROM \
+                 (window_start + make_interval(secs => $3) - now()))))::bigint \
+             FROM rate_limit_buckets \
+             WHERE scope = $1 AND bucket_key = $2 AND count >= $4 \
+                 AND window_start > now() - make_interval(secs => $3)",
+        )
+        .bind(scope)
+        .bind(&bucket_key)
+        .bind(window_secs)
+        .bind(rule.limit as i32)
+        .fetch_optional(&self.pool)
+        .await;
+        // On error fall through: the write below fails too and denies.
+        if let Ok(Some(retry_after_secs)) = full {
+            return RateLimitDecision {
+                allowed: false,
+                retry_after_secs: retry_after_secs as u64,
+            };
+        }
         let row: Result<(i32, i64), sqlx::Error> = sqlx::query_as(
             "INSERT INTO rate_limit_buckets AS b (scope, bucket_key, window_start, count) \
              VALUES ($1, $2, now(), 1) \

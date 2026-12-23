@@ -1,8 +1,8 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
-  import Icon from '$lib/components/Icon.svelte';
-  import { api, fieldMessage, failureMessage, type ApiFailure } from '$lib/api';
-  import type { ItemView } from '$lib/types';
+  import Icon from '#lib/components/Icon.svelte';
+  import { api, fieldMessage, failureMessage, type ApiFailure } from '#lib/api';
+  import type { ItemView } from '#lib/types';
 
   let name = $state('');
   let description = $state('');

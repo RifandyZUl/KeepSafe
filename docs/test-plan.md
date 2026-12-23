@@ -22,7 +22,7 @@ pengembangan Windows pada 17–22 Desember 2026; lingkungan lain dapat berbeda.
 | Stack container | Build image + jalankan Postgres, ClamAV, API, worker, web, Caddy | `docker compose up --build` (lihat §6) |
 | Latihan restore | Dump PostgreSQL → restore ke DB sementara + salin volume storage → bandingkan jumlah baris & SHA-256 objek | `node scripts/restore-drill.mjs` (lihat §6) |
 | Konfigurasi deploy | Validasi sintaks compose | `docker compose config` |
-| Workflow CI | Validasi YAML + perintah lokalnya | `.github/workflows/{ci,nightly,codeql}.yml` (belum dieksekusi di GitHub) |
+| Workflow CI | Validasi YAML + perintah lokalnya | `.github/workflows/{ci,nightly,codeql}.yml` (versi commit `20384cd` hijau di GitHub; versi baru belum dieksekusi) |
 
 ## 2. Lingkungan yang dipakai
 
@@ -82,18 +82,18 @@ docker compose -f infra/deploy/compose.prod.yaml config --quiet
 |---|---|
 | `cargo fmt --all -- --check` | Bersih |
 | `cargo clippy --workspace --all-targets -- -D warnings` | Bersih (0 warning) |
-| `cargo test --workspace` (22 Des 2026) | **58 lulus, 0 gagal** — domain 21, application 6, infra 18, API lib 6, integrasi API 7 (test suite besar, envelope, bucket rate limit bersama, retensi, konkurensi rate limiter, scanner mati fail-closed) |
+| `cargo test --workspace` (22 Des 2026) | **61 lulus, 0 gagal** — domain 21, application 6, infra 19, API lib 6, integrasi API 9 (termasuk kata sandi bocor/HIBP dan upgrade dari skema 0001) |
 | Integrasi `postgres_rate_limiter_enforces_limit_under_concurrency` | **Lulus** — 40 panggilan `PostgresRateLimiter::check` serentak dengan batas 5 → `allowed=5`, `denied=35`, `Retry-After` 1–900 dtk, selesai 1,33 dtk (rata-rata ~33 ms per panggilan; build *debug*, pool 20, PostgreSQL lokal di container). Ini uji kebenaran konkurensi, **bukan** uji beban/throughput produksi |
 | Integrasi `scanner_outage_fails_closed_and_never_serves_the_file` | **Lulus** — `SCANNER_MODE=clamav` diarahkan ke `127.0.0.1:1` (tak terjangkau): unggah PDF diterima `202 scanning`, worker mengulang lalu dead-letter, berkas menjadi `failed`/`scan_unavailable`, unduhan `409 file_not_available`, tidak ada objek `clean/` |
 | `node scripts/check-openapi.mjs` | **Lulus** — 40 operasi di 28 path pada `docs/openapi.yaml` cocok dengan 40 operasi router Axum (`OpenAPI contract OK`) |
-| Playwright E2E (`npm run test:e2e`, 8 tes, Edge lokal) terhadap stack Compose `http://localhost:8088` | **8 lulus** (14,0 dtk setelah rebuild image; 21,3 dtk pada run pertama) — landing terhidrasi + header keamanan + 0 galat konsol, tanpa overflow horizontal di 390 px, halaman hukum + login ber-`noindex`, formulir auth + tautan hukum, validasi konfirmasi kata sandi, pesan login generik, redirect `/app/items?search=x` → `/login?next=…`, halaman 404 |
+| Playwright E2E (`npm run test:e2e`) terhadap stack Compose terpisah, 23 Des 2026 | **33/33 lulus** — 11 skenario di Edge, Firefox, dan WebKit: 9 skenario publik, audit axe WCAG 2.x A/AA halaman publik, dan satu alur penuh (daftar, verifikasi, garansi, pengingat, unggah+pindai+unduh, ekspor ZIP, hapus akun) dengan axe di tiap halaman |
 | `node scripts/restore-drill.mjs` (22 Des 2026, stack Compose lokal) | **Lulus** — run pertama: `pg_dump -Fc` 51.606 byte, 16 tabel / 113 baris, 2 objek, 15,4 dtk; run ulang setelah rebuild image + smoke: dump 55.777 byte, 16 tabel / 182 baris, 4 objek, 14,8 dtk. Keduanya 0 selisih baris & manifes SHA-256 identik; database & volume sementara dibersihkan. **Bukan** bukti backup penyedia/PITR/off-site |
 | Validasi YAML workflow CI (`ci.yml`, `nightly.yml`, `codeql.yml`) dengan PyYAML | Valid — `ci.yml` 7 job (termasuk `contract`), `nightly.yml` 1 job (compose + smoke + restore drill + Playwright), `codeql.yml` 1 job (javascript-typescript; SHA action dipin). **Belum dieksekusi di GitHub Actions** |
 | `cargo test -p keepsafe-infra s3_storage_roundtrip` dengan `TEST_S3_*` ke MinIO lokal (`bitnamilegacy/minio`, `http://127.0.0.1:19000`) | **Lulus** — put/get/list/delete idempoten pada bucket privat, prefix `clean/` tidak membocorkan `quarantine/`, GET objek & listing tanpa kredensial ditolak (401/403/404), bucket salah → error (fail-closed). Tanpa env `TEST_S3_*` uji ini mencetak `SKIP` dan lulus |
 | Unit `mail::tests` (Resend) | **3 lulus** terhadap server HTTP tiruan lokal: POST `/emails` + bearer + payload JSON benar; status non-2xx menjadi galat tanpa membocorkan body penyedia; endpoint tak terjangkau → galat |
 | Integrasi `postgres_rate_limit_is_shared_across_api_instances` | **Lulus** — dua instance API dengan `RATE_LIMIT_DRIVER=postgres`: dua percobaan gagal di instance A membuat percobaan ketiga di instance B dijawab `429 rate_limited` + `Retry-After` 1–900 dtk; hanya hash 64-hex yang tersimpan (email mentah tidak ada di tabel); akun lain tidak terpengaruh |
 | Integrasi `retention_job_prunes_aged_rows_and_keeps_active_ones` | **Lulus** — sesi, token, idempotency key, outbox (selesai/dead), audit, metadata ekspor, permintaan penghapusan, dan bucket rate limit yang melewati jendela retensi dihapus; baris aktif/terbuka/terbaru tetap |
-| `npm audit --omit=dev --audit-level=high` | 0 kerentanan (semua paket adalah `devDependencies`); `npm audit` penuh masih melaporkan 1 high + 2 low dari SvelteKit 2.x (perbaikan hanya di SvelteKit 3) |
+| `npm audit` (penuh) | 0 kerentanan setelah upgrade SvelteKit 3.6.0 + adapter-node 6 + Vite 8 + TypeScript 6 (22 Des 2026) |
 | `npm run check` | **0 error, 0 warning** |
 | `npm test` | **19 lulus** di 2 berkas (`format.test.ts`, `labels.test.ts`) |
 | `npm run build` | Berhasil (adapter-node) |
@@ -105,6 +105,11 @@ docker compose -f infra/deploy/compose.prod.yaml config --quiet
 | `node scripts/smoke.mjs` terhadap stack Compose (`BASE_URL=http://localhost:8088`) | **96/96 pemeriksaan lulus**; unggahan PDF → `available` dan EICAR dalam PDF → `rejected`/`malware_detected` melalui daemon ClamAV sungguhan |
 | Smoke ulang terhadap stack Compose dengan image baru (`RATE_LIMIT_DRIVER=postgres`, migrasi `0002`) | **96/96 pemeriksaan lulus** (21 Des 2026); tabel `rate_limit_buckets` terisi 8 scope, semua kunci 64-hex tanpa email mentah |
 | Smoke ulang setelah rebuild image api/worker (perbaikan `prune_stale` rate limiter, 22 Des 2026) | **96/96 pemeriksaan lulus**; tabel `rate_limit_buckets` berisi bucket untuk 8 scope unik, semua `bucket_key` 64-hex, 0 kunci non-hex; worker berjalan tanpa galat |
+| `node scripts/fault-drill.mjs` (stack Compose terpisah, 22 Des 2026) | **16/16 lulus**. Run pertama menemukan dua cacat yang lalu diperbaiki: readiness tetap 200 saat storage lokal tak terbaca, dan worker mengabaikan SIGTERM (exit 137) |
+| `node scripts/load.mjs` (10 dtk per fase, satu mesin, 22 Des 2026) | Baca saja 1.237 rps (p95 11 ms); banjir login 50 klien 1.084 rps `429` (p95 127 ms); keduanya: baca 170 rps (p50 42 ms, p95 85 ms). Sebelum perbaikan: baca saat banjir 18 rps (p50 543 ms) dan 10/10 koneksi pool aktif, karena setiap penolakan mengantre pada kunci baris yang sama |
+| `bash scripts/prod-rehearsal.sh` (22 Des 2026) | **96/96 lulus** lewat HTTPS dengan `compose.prod.yaml`, `APP_ENV=production`, S3 versitygw, Resend tiruan |
+| HIBP asli (`HIBP_ENABLED=true`) | Pendaftaran dengan kata sandi bocor ditolak `422` pada field `password` |
+| Upgrade skema 0001 → terbaru dengan data | **Lulus** — login dan data lama terbaca lewat API; migrasi ulang tidak mengubah apa pun |
 | `gitleaks dir` (build lokal gitleaks v8, salinan sumber 148 berkas tanpa artefak build/`node_modules`/`target`/`test-results`/`.env`) | **0 temuan** (`no leaks found`, ~1,11 MB dipindai, 588 ms; 22 Des 2026). Belum dijalankan lewat GitHub Actions |
 
 Semua baris di atas berasal dari run nyata, kecuali yang ditandai belum
@@ -205,8 +210,8 @@ Legenda: ✅ diuji dan lulus; 🟡 sebagian/implisit; ⬜ belum.
   halaman hukum; form login/daftar/lupa sandi + tautan hukum; validasi
   konfirmasi kata sandi; pesan galat login generik; redirect `/app/*` ke login
   dengan `next` dipertahankan; halaman 404. Jalankan: `cd apps/web && npm run
-  test:e2e` (override `E2E_BASE_URL`, `E2E_CHANNEL`). Belum ada spec untuk alur
-  terautentikasi atau peramban selain Edge/Chromium di lingkungan ini.
+  test:e2e` (override `E2E_BASE_URL`, `E2E_CHANNEL`). Hasil di atas dari
+  versi lama; spec kini berisi 11 skenario di tiga peramban (lihat §4).
 - **Latihan restore** (`scripts/restore-drill.mjs`, 22 Des 2026, stack Compose
   lokal): run pertama `pg_dump -Fc` 51.606 byte → 16 tabel / 113 baris + 2
   objek, 15,4 dtk; run ulang setelah rebuild image + smoke: dump 55.777 byte →
@@ -236,16 +241,13 @@ temuan critical/high yang belum dimitigasi.
 
 | Kesenjangan | Dampak | Rencana |
 |---|---|---|
-| Workflow CI belum pernah dieksekusi di GitHub Actions | Gitleaks, cargo/npm audit, build image, Trivy, SBOM, kontrak OpenAPI, dan SHA pin baru terverifikasi sintaksnya (YAML valid) + perintah lokalnya | Push ke repositori GitHub dan pastikan semua job hijau; siapkan `GITLEAKS_LICENSE` bila organisasi |
+| Workflow versi baru belum dieksekusi di GitHub Actions | Gitleaks, cargo/npm audit, build image, Trivy, SBOM, kontrak OpenAPI, dan SHA pin hijau untuk commit `20384cd` (22 Des 2026); perubahan setelahnya (nightly tiga peramban, gangguan, beban, gladi; `release.yml`) baru YAML valid + perintah lokalnya | Push ke repositori GitHub dan pastikan semua job hijau; siapkan `GITLEAKS_LICENSE` bila organisasi |
 | Nightly (smoke Compose + restore drill + E2E) belum pernah berjalan di GitHub | Workflow `nightly.yml` sudah ditulis dan valid YAML; jalur manualnya lulus lokal | Aktifkan workflow di repo GitHub; sediakan Chromium untuk job E2E |
-| SAST/DAST | `.github/workflows/codeql.yml` (javascript-typescript, `security-extended`, SHA dipin) sudah ditulis tetapi belum dieksekusi; backend Rust tidak dianalisis CodeQL; DAST belum ada | Jalankan CodeQL di GitHub, evaluasi dukungan Rust, DAST terhadap staging |
-| E2E Playwright | 8 tes halaman publik lulus dengan Edge lokal terhadap stack Compose; belum dijalankan di Chromium/Firefox/WebKit lintas peramban dan belum mencakup alur terautentikasi (unggah, garansi, ekspor, hapus akun) yang masih dicakup smoke HTTP/manual | Perluas spec (login → unggah → garansi → ekspor → hapus) dan jalankan di CI |
-| Advisory SvelteKit 2.x (1 high, 2 low) | `npm audit` penuh gagal; fitur terdampak tidak dipakai | Upgrade SvelteKit 3 + adapter-node 6 + Vite 8 + TypeScript 6/7; jalankan ulang check/test/build/smoke |
-| Belum ada uji beban | SLO belum terbukti; beban bucket rate limit PostgreSQL belum diukur. Uji konkurensi 40 panggilan (5 diizinkan, 1,33 dtk, debug build) hanya membuktikan kebenaran, bukan throughput | k6/Locust dengan dataset & beban terdefinisi |
-| Belum ada uji ketahanan | Perilaku saat DB/storage/scanner mati belum terbukti menyeluruh; scanner mati sudah diuji fail-closed lewat integrasi | Fault injection DB/storage + restart worker |
+| SAST/DAST | `.github/workflows/codeql.yml` (javascript-typescript, `security-extended`, SHA dipin) hijau untuk commit `20384cd`; backend Rust tidak dianalisis CodeQL; ZAP baseline (pasif) sudah ditulis di `nightly.yml` tetapi belum pernah dijalankan | Jalankan CodeQL di GitHub, evaluasi dukungan Rust, DAST terhadap staging |
+| Beban baru diukur di satu mesin lokal | Angkanya membandingkan fase, bukan kapasitas produksi; SLO belum ditetapkan | Ulangi `scripts/load.mjs` di staging, tetapkan SLO |
 | Belum ada uji layanan terkelola nyata (S3 cloud, Resend API, ClamAV terkelola) | Integrasi produksi belum terbukti | Staging dengan layanan nyata; adapter S3 sudah lulus uji MinIO lokal dan Resend lulus uji server tiruan lokal |
 | Latihan restore lokal lulus, tetapi backup produksi belum | Latihan 22 Des memakai `pg_dump` + salin volume lokal di container yang sama; tidak membuktikan backup penyedia, PITR, off-site, enkripsi, atau RPO ≤24 jam/RTO ≤8 jam | Siapkan backup terkelola + PITR, latih restore ke lingkungan terpisah, ukur RPO/RTO, ulangi per kuartal |
-| Belum ada axe/screen reader | A11y belum terverifikasi formal | Audit otomatis + manual |
+| Belum ada uji keyboard/screen reader manual | axe hanya menangkap pelanggaran yang bisa diperiksa mesin | Audit manual |
 | Contract test hanya path+metode | Skrip lokal + job `contract` ada, tetapi belum berjalan di GitHub dan tidak memvalidasi skema payload | Jalankan di CI; tambahkan validasi skema request/response |
 | Belum ada uji konkurensi pengingat/scan | Balapan halus; konkurensi baru diuji untuk rate limiter PostgreSQL | Test dengan dua worker paralel |
 | Retensi log aplikasi | Tabel DB sudah dibersihkan worker; log aplikasi belum | Konfigurasi retensi di penyedia log |

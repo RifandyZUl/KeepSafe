@@ -92,6 +92,7 @@ string, email, token, atau isi berkas. Audit: aksi, aktor (ID), agregat,
 | PostgreSQL terkelola | Metadata & hash | Region yang dipilih | Belum dipilih |
 | Object storage S3-compatible | Berkas & ekspor | Region yang dipilih | Belum dipilih |
 | Resend | Email, tautan token | Sesuai kebijakan Resend | Belum diuji produksi |
+| Have I Been Pwned (Pwned Passwords) | 5 karakter pertama hash SHA-1 kata sandi (k-anonymity) + IP server; tanpa email/ID akun | Layanan publik pihak ketiga | Aktif bila `HIBP_ENABLED=true` (default produksi) |
 | ClamAV | Isi berkas (diproses) | Self-hosted di jaringan privat | Belum diuji produksi |
 | Monitoring/log (masa depan) | Log tanpa PII | Harus dievaluasi | Belum ada |
 

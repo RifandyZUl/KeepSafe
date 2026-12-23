@@ -19,6 +19,8 @@ const ORIGIN = process.env.ORIGIN ?? BASE;
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const MAIL_DIR = process.env.MAIL_DIR ?? join(REPO_ROOT, 'var', 'mail');
 
+const COOKIE_NAME = process.env.COOKIE_NAME ?? 'keepsafe_session';
+
 const results = [];
 function check(name, cond, extra = '') {
   results.push({ name, ok: Boolean(cond), extra });
@@ -168,7 +170,7 @@ let cookie = null;
   const res = await form('/login', { email, password, next: '/app' });
   check('login action 303 to /app', res.status === 303 && res.headers.get('location') === '/app', `${res.status} ${res.headers.get('location')}`);
   const setCookies = res.headers.getSetCookie();
-  const session = setCookies.find((c) => c.startsWith('keepsafe_session='));
+  const session = setCookies.find((c) => c.startsWith(`${COOKIE_NAME}=`));
   check('login sets session cookie', Boolean(session));
   if (session) {
     check('cookie HttpOnly + SameSite=Lax', /HttpOnly/i.test(session) && /SameSite=Lax/i.test(session), session.split(';').slice(1).join(';').trim());
@@ -396,7 +398,7 @@ let docId = null;
   }
   const vr = await call('POST', '/api/v1/auth/verify-email', { json: { token: otherToken } });
   const login2 = await call('POST', '/api/v1/auth/login', { json: { email: otherEmail, password } });
-  const cookie2 = login2.headers.getSetCookie().find((c) => c.startsWith('keepsafe_session='))?.split(';')[0];
+  const cookie2 = login2.headers.getSetCookie().find((c) => c.startsWith(`${COOKIE_NAME}=`))?.split(';')[0];
   const idor = await call('GET', `/api/v1/privacy/export/${exportId}`, { cookie: cookie2 });
   check('export IDOR returns 404', idor.status === 404, String(idor.status));
   const idorItem = await call('GET', `/api/v1/items/${itemId}`, { cookie: cookie2 });
@@ -433,7 +435,7 @@ let docId = null;
 {
   const res = await form('/logout', {}, cookie);
   check('logout 303 to /login', res.status === 303 && res.headers.get('location') === '/login', `${res.status} ${res.headers.get('location')}`);
-  const cleared = res.headers.getSetCookie().find((c) => c.startsWith('keepsafe_session='));
+  const cleared = res.headers.getSetCookie().find((c) => c.startsWith(`${COOKIE_NAME}=`));
   check('logout clears cookie', Boolean(cleared && /keepsafe_session=;/.test(cleared)), cleared || '');
   const after = await fetch(`${BASE}/app`, { headers: { cookie }, redirect: 'manual' });
   check('session unusable after logout', after.status === 303 || after.status === 401, String(after.status));

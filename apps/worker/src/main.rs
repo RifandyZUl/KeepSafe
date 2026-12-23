@@ -15,6 +15,28 @@ use keepsafe_infra::settings::Settings;
 /// How often the worker applies the retention cleanup schedule.
 const RETENTION_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 
+/// Container runtimes stop a process with SIGTERM; as PID 1 the worker would
+/// otherwise ignore it and be killed mid-job.
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        if let Ok(mut signal) =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        {
+            signal.recv().await;
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {
+        _ = ctrl_c => {},
+        _ = terminate => {},
+    }
+}
+
 async fn run() -> Result<(), String> {
     let _ = dotenvy::dotenv();
     let settings = Settings::from_env()?;
@@ -43,9 +65,12 @@ async fn run() -> Result<(), String> {
         "keepsafe-worker started"
     );
 
+    // One future for the whole loop, so a signal that arrives while a job runs is
+    // seen at the next iteration instead of being lost.
+    let mut shutdown = std::pin::pin!(shutdown_signal());
     loop {
         tokio::select! {
-            _ = tokio::signal::ctrl_c() => {
+            _ = &mut shutdown => {
                 tracing::info!("shutdown signal received");
                 break;
             }

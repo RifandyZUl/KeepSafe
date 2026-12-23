@@ -1,4 +1,4 @@
-import type { UserView } from '$lib/types';
+import type { UserView } from '#lib/types';
 
 declare global {
   namespace App {

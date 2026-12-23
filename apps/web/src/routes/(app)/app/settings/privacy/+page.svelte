@@ -1,11 +1,11 @@
 <script lang="ts">
   import { goto, invalidateAll } from '$app/navigation';
-  import Icon from '$lib/components/Icon.svelte';
-  import StatusBadge from '$lib/components/StatusBadge.svelte';
-  import { api, failureMessage, type ApiFailure } from '$lib/api';
-  import { formatBytes, formatDateTime } from '$lib/format';
-  import { exportStatusInfo } from '$lib/labels';
-  import type { DeleteAccountResponse, ExportRequestView } from '$lib/types';
+  import Icon from '#lib/components/Icon.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import { api, failureMessage, type ApiFailure } from '#lib/api';
+  import { formatBytes, formatDateTime } from '#lib/format';
+  import { exportStatusInfo } from '#lib/labels';
+  import type { DeleteAccountResponse, ExportRequestView } from '#lib/types';
   import type { PageData } from './$types';
 
   let { data }: { data: PageData } = $props();

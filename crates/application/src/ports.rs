@@ -83,6 +83,17 @@ pub trait PasswordHasher: Send + Sync {
     async fn verify(&self, password: String, encoded_hash: String) -> Result<bool, HashError>;
 }
 
+#[derive(Debug, Error)]
+#[error("breached-password check unavailable: {0}")]
+pub struct BreachCheckError(pub String);
+
+/// Looks a candidate password up in a breach corpus. Implementations must never
+/// send the password, or its full hash, to a third party.
+#[async_trait]
+pub trait BreachedPasswordChecker: Send + Sync {
+    async fn is_breached(&self, password: &str) -> Result<bool, BreachCheckError>;
+}
+
 /// Result of a rate limit check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RateLimitDecision {

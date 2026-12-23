@@ -1,8 +1,8 @@
 <script lang="ts">
-  import Icon from '$lib/components/Icon.svelte';
-  import StatusBadge from '$lib/components/StatusBadge.svelte';
-  import { formatBytes, formatDateOnly, formatDaysRemaining } from '$lib/format';
-  import { WARRANTY_STATUS } from '$lib/labels';
+  import Icon from '#lib/components/Icon.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import { formatBytes, formatDateOnly, formatDaysRemaining } from '#lib/format';
+  import { WARRANTY_STATUS } from '#lib/labels';
   import type { PageData } from './$types';
 
   let { data }: { data: PageData } = $props();
@@ -51,19 +51,19 @@
     </p>
     <ol class="mt-6 grid gap-3 sm:grid-cols-3">
       <li class="card-flat p-4">
-        <p class="font-display text-2xl italic text-line-strong">01</p>
+        <p class="font-display text-2xl italic text-ink-faint">01</p>
         <p class="mt-1 font-semibold">Catat barang</p>
         <p class="mt-1 text-sm text-ink-soft">Nama, tanggal beli, harga, dan toko.</p>
         <a href="/app/items/new" class="link mt-3 inline-block text-sm font-semibold">Tambah barang</a>
       </li>
       <li class="card-flat p-4">
-        <p class="font-display text-2xl italic text-line-strong">02</p>
+        <p class="font-display text-2xl italic text-ink-faint">02</p>
         <p class="mt-1 font-semibold">Unggah bukti</p>
         <p class="mt-1 text-sm text-ink-soft">Nota atau kartu garansi dalam PDF/JPEG/PNG.</p>
         <a href="/app/documents#unggah" class="link mt-3 inline-block text-sm font-semibold">Unggah dokumen</a>
       </li>
       <li class="card-flat p-4">
-        <p class="font-display text-2xl italic text-line-strong">03</p>
+        <p class="font-display text-2xl italic text-ink-faint">03</p>
         <p class="mt-1 font-semibold">Atur garansi</p>
         <p class="mt-1 text-sm text-ink-soft">Isi tanggal berakhir agar status dan pengingat dihitung.</p>
         <span class="mt-3 inline-block text-sm text-ink-faint">Lewat halaman barang</span>

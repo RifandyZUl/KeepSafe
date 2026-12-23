@@ -1,7 +1,7 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import Brand from '$lib/components/Brand.svelte';
-  import Icon from '$lib/components/Icon.svelte';
+  import Brand from '#lib/components/Brand.svelte';
+  import Icon from '#lib/components/Icon.svelte';
 
   const status = $derived(page.status);
   const message = $derived(page.error?.message ?? 'Terjadi kendala yang tidak terduga.');

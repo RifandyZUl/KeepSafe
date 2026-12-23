@@ -1,8 +1,8 @@
 <script lang="ts">
   import { goto, invalidateAll } from '$app/navigation';
-  import Icon from '$lib/components/Icon.svelte';
-  import { api, failureMessage, type ApiFailure } from '$lib/api';
-  import { formatDateTime } from '$lib/format';
+  import Icon from '#lib/components/Icon.svelte';
+  import { api, failureMessage, type ApiFailure } from '#lib/api';
+  import { formatDateTime } from '#lib/format';
   import type { PageData } from './$types';
 
   let { data }: { data: PageData } = $props();
@@ -324,7 +324,6 @@
           type="button"
           onclick={() => revokeSession(session.id, session.current)}
           disabled={busy === `session:${session.id}`}
-          aria-label={session.current ? 'Keluarkan sesi saat ini' : 'Cabut sesi ini'}
         >
           {#if busy === `session:${session.id}`}
             <Icon name="loader" size={14} class="animate-spin" /> Memproses…

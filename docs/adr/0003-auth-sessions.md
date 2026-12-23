@@ -79,5 +79,6 @@ sekali pakai ber-hash, rate limit, dan pesan anti-enumerasi.
   mengambil alih akun; XSS tidak dapat membaca cookie sesi.
 - Negatif: setiap permintaan terautentikasi melakukan satu kueri sesi + update
   `last_seen_at`; dengan `RATE_LIMIT_DRIVER=postgres` setiap aksi yang dibatasi
-  menambah satu tulis ke PostgreSQL (belum diuji beban); blocklist offline perlu
-  dilengkapi pemeriksaan kata sandi bocor sebelum beta publik.
+  menambah satu tulis ke PostgreSQL (belum diuji beban); blocklist offline
+  dilengkapi pemeriksaan HIBP k-anonymity (`HIBP_ENABLED`) saat daftar, reset, dan
+  ubah kata sandi; pemeriksaan dilewati bila layanan tak terjangkau.

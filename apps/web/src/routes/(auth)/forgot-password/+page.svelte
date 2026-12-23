@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Icon from '$lib/components/Icon.svelte';
+  import Icon from '#lib/components/Icon.svelte';
   import { enhance } from '$app/forms';
   import type { ActionData } from './$types';
 
@@ -9,7 +9,8 @@
   const sent = $derived(Boolean(form && 'sent' in form && form.sent));
   const message = $derived(form && 'message' in form ? form.message : '');
   const fields = $derived(form && 'fields' in form ? (form.fields as Record<string, string>) : {});
-  const emailValue = $derived(form && 'email' in form && form.email ? form.email : '');
+  // null, bukan '': string kosong menghapus isian yang diketik sebelum hidrasi.
+  const emailValue = $derived(form && 'email' in form && form.email ? form.email : null);
 </script>
 
 <svelte:head>

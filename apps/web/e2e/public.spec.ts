@@ -1,20 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
-
-/** Collect real browser errors: uncaught exceptions and console errors (which
- * include CSP violations and failed hydration). */
-function trackErrors(page: Page, options: { allow404Document?: boolean } = {}): string[] {
-  const errors: string[] = [];
-  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
-  page.on('console', (message) => {
-    if (message.type() !== 'error') return;
-    const text = message.text();
-    // Navigating directly to a 404 document makes the browser log the failed
-    // navigation itself; that is expected and not an application error.
-    if (options.allow404Document && text.includes('status of 404')) return;
-    errors.push(`console: ${text}`);
-  });
-  return errors;
-}
+import { expect, test } from '@playwright/test';
+import { expectAccessible, expectHydrated, trackErrors } from './helpers';
 
 test.describe('halaman publik', () => {
   test('landing terhidrasi dengan header keamanan dan tanpa galat konsol', async ({ page, request }) => {
@@ -24,7 +9,7 @@ test.describe('halaman publik', () => {
     await expect(page.locator('html')).toHaveAttribute('lang', 'id');
     await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
     await expect(page.getByRole('heading', { level: 1 }).first()).toContainText('Bukti kepemilikan');
-    await page.waitForLoadState('networkidle');
+    await expectHydrated(page);
     expect(errors).toEqual([]);
 
     const headers = (await request.get('/')).headers();
@@ -40,7 +25,8 @@ test.describe('halaman publik', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     const errors = trackErrors(page);
     await page.goto('/');
-    await page.waitForLoadState('networkidle');
+    await expectHydrated(page);
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - window.innerWidth,
     );
@@ -85,7 +71,7 @@ test.describe('halaman publik', () => {
   });
 
   test('formulir daftar menolak konfirmasi kata sandi yang berbeda', async ({ page }) => {
-    const errors = trackErrors(page);
+    const errors = trackErrors(page, { allowStatus: 422 });
     await page.goto('/register');
     await page.fill('#email', `e2e-${Date.now()}@example.test`);
     await page.fill('#password', 'frasa sandi panjang pertama');
@@ -98,7 +84,7 @@ test.describe('halaman publik', () => {
   });
 
   test('login dengan kredensial salah menampilkan pesan generik', async ({ page }) => {
-    const errors = trackErrors(page);
+    const errors = trackErrors(page, { allowStatus: 401 });
     await page.goto('/login');
     await page.fill('#email', `e2e-${Date.now()}@example.test`);
     await page.fill('#password', 'kata sandi yang salah tetapi cukup panjang');
@@ -114,7 +100,7 @@ test.describe('halaman publik', () => {
   });
 
   test('rute tak dikenal menampilkan halaman 404', async ({ page }) => {
-    const errors = trackErrors(page, { allow404Document: true });
+    const errors = trackErrors(page, { allowStatus: 404 });
     const response = await page.goto('/tidak-ada-halaman-ini');
     expect(response?.status()).toBe(404);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Halaman tidak ditemukan');
@@ -122,5 +108,30 @@ test.describe('halaman publik', () => {
     const headers = response?.headers() ?? {};
     expect(headers['x-frame-options']).toBe('DENY');
     expect(errors).toEqual([]);
+  });
+
+  test('email yang diketik sebelum JavaScript siap tidak terhapus', async ({ page }) => {
+    let release = () => {};
+    let held = Promise.resolve();
+    await page.route('**/_app/immutable/**/*.js', async (route) => {
+      await held;
+      await route.continue();
+    });
+    for (const path of ['/login', '/register', '/forgot-password']) {
+      held = new Promise<void>((resolve) => (release = resolve));
+      await page.goto(path, { waitUntil: 'commit' });
+      await page.fill('#email', 'cepat@example.test');
+      release();
+      await expectHydrated(page);
+      await expect(page.locator('#email')).toHaveValue('cepat@example.test');
+    }
+  });
+
+  test('halaman publik lolos audit aksesibilitas WCAG 2.2 AA', async ({ page }) => {
+    test.slow(); // enam halaman dalam satu tes
+    for (const path of ['/', '/legal/privacy', '/legal/terms', '/login', '/register', '/forgot-password']) {
+      await page.goto(path);
+      await expectAccessible(page);
+    }
   });
 });

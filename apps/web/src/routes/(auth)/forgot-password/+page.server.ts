@@ -1,6 +1,6 @@
 import { fail } from '@sveltejs/kit';
-import { apiRequest, fieldErrors } from '$lib/server/api';
-import type { MessageResponse } from '$lib/types';
+import { apiRequest, fieldErrors } from '#lib/server/api';
+import type { MessageResponse } from '#lib/types';
 import type { Actions } from './$types';
 
 export const actions: Actions = {

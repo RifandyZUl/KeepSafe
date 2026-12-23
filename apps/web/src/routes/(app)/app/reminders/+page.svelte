@@ -1,10 +1,10 @@
 <script lang="ts">
   import { invalidateAll } from '$app/navigation';
-  import Icon from '$lib/components/Icon.svelte';
-  import StatusBadge from '$lib/components/StatusBadge.svelte';
-  import { api, failureMessage } from '$lib/api';
-  import { formatDateOnly, formatDateTime, formatOffset } from '$lib/format';
-  import { WARRANTY_STATUS, reminderStatusInfo } from '$lib/labels';
+  import Icon from '#lib/components/Icon.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import { api, failureMessage } from '#lib/api';
+  import { formatDateOnly, formatDateTime, formatOffset } from '#lib/format';
+  import { WARRANTY_STATUS, reminderStatusInfo } from '#lib/labels';
   import type { PageData } from './$types';
 
   let { data }: { data: PageData } = $props();
@@ -228,7 +228,7 @@
                 type="button"
                 onclick={() => markRead(reminder.id)}
                 disabled={busy === reminder.id}
-                aria-label="Tandai pengingat untuk {reminder.item_name} sudah dibaca"
+                aria-label="Tandai sudah dibaca: pengingat untuk {reminder.item_name}"
               >
                 {#if busy === reminder.id}
                   <Icon name="loader" size={14} class="animate-spin" /> Menandai…

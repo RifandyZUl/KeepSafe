@@ -1,6 +1,6 @@
 <script lang="ts">
-  import Icon from '$lib/components/Icon.svelte';
-  import { formatDateOnly, formatPrice } from '$lib/format';
+  import Icon from '#lib/components/Icon.svelte';
+  import { formatDateOnly, formatPrice } from '#lib/format';
   import type { PageData } from './$types';
 
   let { data }: { data: PageData } = $props();
@@ -41,7 +41,7 @@
         name="search"
         type="search"
         placeholder="Cari nama, toko, atau deskripsi barang…"
-        value={data.search}
+        value={data.search || null}
         maxlength="100"
       />
     </div>

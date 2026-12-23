@@ -136,6 +136,11 @@ pub async fn register(
     services
         .enforce_rate_limit("register:email", &email)
         .await?;
+    // Before the account lookup, so the answer never depends on whether the
+    // email is already registered.
+    services
+        .reject_breached_password("password", &input.password)
+        .await?;
 
     let existing: Option<(Uuid, Option<chrono::DateTime<Utc>>)> =
         sqlx::query_as("SELECT id, email_verified_at FROM users WHERE email = $1")
@@ -516,18 +521,39 @@ pub async fn forgot_password(
     Ok(())
 }
 
+/// Password policy for forms whose input is named `new_password`.
+fn validate_new_password(password: &str) -> Result<(), AppError> {
+    validate_password(password)
+        .map_err(|issue| AppError::validation_one("new_password", issue.message))
+}
+
 /// Consume a reset token, set a new password, and revoke every existing session.
 pub async fn reset_password(
     services: &Services,
     input: ResetPasswordInput,
     request_id: &str,
 ) -> Result<(), AppError> {
-    validate_password(&input.new_password).map_err(|issue| AppError::validation(vec![issue]))?;
+    validate_new_password(&input.new_password)?;
     let token = input.token.trim();
     if token.is_empty() || token.len() > 256 {
         return Err(AppError::invalid_token());
     }
     let hash = sha256_bytes(token.as_bytes());
+    // Only a live token may trigger the outbound breach lookup; it is consumed
+    // atomically further down.
+    let token_live: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM auth_tokens \
+         WHERE token_hash = $1 AND purpose = 'password_reset' AND used_at IS NULL AND expires_at > now())",
+    )
+    .bind(&hash)
+    .fetch_one(&services.pool)
+    .await?;
+    if !token_live {
+        return Err(AppError::invalid_token());
+    }
+    services
+        .reject_breached_password("new_password", &input.new_password)
+        .await?;
     let new_hash = services
         .hasher
         .hash(input.new_password)
@@ -592,7 +618,7 @@ pub async fn change_password(
     services
         .enforce_rate_limit("change_password:user", &auth.user_id.to_string())
         .await?;
-    validate_password(&input.new_password).map_err(|issue| AppError::validation(vec![issue]))?;
+    validate_new_password(&input.new_password)?;
 
     let current_hash: Option<String> =
         sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1 AND deleted_at IS NULL")
@@ -624,6 +650,9 @@ pub async fn change_password(
             "Kata sandi baru harus berbeda dari kata sandi saat ini.",
         ));
     }
+    services
+        .reject_breached_password("new_password", &input.new_password)
+        .await?;
 
     let new_hash = services
         .hasher

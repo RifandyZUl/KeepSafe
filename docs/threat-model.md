@@ -97,7 +97,6 @@ sistem produksi.
 | P0 | Bucket/IAM produksi salah konfigurasi | Uji staging dengan penyedia cloud nyata, canary objek privat, policy check otomatis (adapter S3 sudah lulus uji MinIO lokal: roundtrip, prefix, akses anonim ditolak) |
 | P0 | Belum ada review keamanan independen | Pentest/peer review kompeten; 0 critical/high |
 | P1 | Rate limiter bersama PostgreSQL belum diuji beban | Uji beban + pantau pool DB; pertimbangkan Redis bila bottleneck |
-| P1 | Advisory SvelteKit 2.x (GHSA-pfhg-q3qv-9q6r dkk.) baru diperbaiki di SvelteKit 3 | Rencanakan upgrade SvelteKit 3 + Vite 8 + TypeScript 6/7 sebelum beta; tinjau eksploitabilitas (fitur terdampak seperti remote functions/prerender tidak dipakai) |
 | P1 | ClamAV/Resend belum diuji layanan nyata | Uji staging dengan daemon terkelola dan domain terverifikasi (Resend adapter sudah diuji terhadap server tiruan lokal) |
 | P1 | Backup/restore produksi belum terbukti | Latihan restore lokal 22 Des 2026 lulus (16 tabel/182 baris + 4 objek SHA-256 identik); lanjutkan dengan backup penyedia/PITR/off-site, skenario mismatch, dan ukur RPO/RTO |
 | P1 | Alert & metrik belum terpasang | Metrik, alert, on-call/eskalasi (atau nyatakan best-effort) |
