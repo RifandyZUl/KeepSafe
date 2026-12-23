@@ -55,7 +55,7 @@
 
 <div class="min-h-screen lg:flex">
   <!-- Desktop sidebar -->
-  <aside class="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-line bg-card/80 lg:flex">
+  <aside class="brand-bar sticky top-0 hidden h-screen w-64 shrink-0 flex-col lg:flex">
     <div class="px-5 pb-4 pt-5">
       <Brand href="/app" />
     </div>
@@ -93,7 +93,7 @@
 
   <div class="flex min-w-0 flex-1 flex-col">
     <!-- Mobile / tablet top bar -->
-    <header class="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-line bg-canvas/95 px-4 py-3 backdrop-blur lg:hidden">
+    <header class="brand-bar sticky top-0 z-30 flex items-center justify-between gap-3 px-4 py-3 lg:hidden">
       <Brand href="/app" />
       <div class="flex items-center gap-1.5">
         <ThemeToggle />

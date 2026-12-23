@@ -8,7 +8,7 @@
 </script>
 
 <div class="flex min-h-screen flex-col">
-  <header class="sticky top-0 z-30 border-b border-line/80 bg-canvas/90 backdrop-blur">
+  <header class="brand-bar sticky top-0 z-30">
     <div
       class="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6"
     >

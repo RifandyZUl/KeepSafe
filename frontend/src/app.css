@@ -171,6 +171,25 @@
     resize: vertical;
   }
 
+  /* Header dan sidebar hijau. Token ditimpa di sini agar tombol, tautan, dan
+     logo di dalamnya ikut terbaca tanpa kelas tambahan. */
+  .brand-bar {
+    --color-ink: #ffffff;
+    --color-ink-soft: #e6f7f4;
+    --color-ink-faint: #e6f7f4;
+    --color-brand: #ffffff;
+    --color-brand-strong: #d9f5f0;
+    --color-brand-soft: rgb(0 0 0 / 0.15);
+    --color-on-brand: #075e56;
+    --color-accent: #b6f2e8;
+    --color-amber: #ffd58a;
+    --color-muted: rgb(0 0 0 / 0.15);
+    --color-line: rgb(255 255 255 / 0.2);
+    --color-line-strong: rgb(255 255 255 / 0.6);
+    background: light-dark(#0a7c72, #0b534d);
+    color: var(--color-ink);
+  }
+
   .btn {
     display: inline-flex;
     align-items: center;

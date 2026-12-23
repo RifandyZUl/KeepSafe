@@ -14,7 +14,7 @@
 </svelte:head>
 
 <div class="flex min-h-screen flex-col">
-  <header class="mx-auto w-full max-w-5xl px-4 py-4 sm:px-6">
+  <header class="brand-bar px-4 py-3 sm:px-6">
     <Brand />
   </header>
   <main id="main" class="flex flex-1 items-center justify-center px-4 pb-16 sm:px-6">

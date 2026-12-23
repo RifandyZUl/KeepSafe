@@ -7,17 +7,19 @@
 </script>
 
 <div class="flex min-h-screen flex-col">
-  <header class="mx-auto flex w-full max-w-5xl items-center justify-between px-4 py-4 sm:px-6">
-    <Brand />
-    <div class="flex items-center gap-1.5">
-      <ThemeToggle />
-      <a href="/" class="btn btn-ghost btn-sm">
-        <Icon name="arrow-left" size={15} /> Kembali ke beranda
-      </a>
+  <header class="brand-bar">
+    <div class="mx-auto flex w-full max-w-5xl items-center justify-between px-4 py-3 sm:px-6">
+      <Brand />
+      <div class="flex items-center gap-1.5">
+        <ThemeToggle />
+        <a href="/" class="btn btn-ghost btn-sm">
+          <Icon name="arrow-left" size={15} /> Kembali ke beranda
+        </a>
+      </div>
     </div>
   </header>
 
-  <main id="main" class="flex flex-1 items-start justify-center px-4 pb-16 pt-4 sm:items-center sm:px-6 sm:pt-0">
+  <main id="main" class="flex flex-1 items-start justify-center px-4 pb-16 pt-8 sm:items-center sm:px-6 sm:pt-0">
     <div class="w-full max-w-md">
       {@render children()}
     </div>
