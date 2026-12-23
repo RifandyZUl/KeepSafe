@@ -35,6 +35,15 @@ test('daftar, garansi, unggah, ekspor, lalu hapus akun', async ({ page }, info) 
     await expectAccessible(page);
   });
 
+  await test.step('keluar lalu masuk lagi', async () => {
+    await page.getByRole('button', { name: 'Keluar dari akun' }).click();
+    await expect(page).toHaveURL(/\/login$/);
+    await page.fill('#email', email);
+    await page.fill('#password', PASSWORD);
+    await page.getByRole('button', { name: /^Masuk/ }).click();
+    await expect(page).toHaveURL(/\/app$/);
+  });
+
   await test.step('tambah barang dan garansi', async () => {
     await page.goto('/app/items/new');
     await expectAccessible(page);
@@ -54,11 +63,43 @@ test('daftar, garansi, unggah, ekspor, lalu hapus akun', async ({ page }, info) 
     await expectAccessible(page);
   });
 
+  await test.step('pencarian barang langsung saat mengetik', async () => {
+    await page.goto('/app/items');
+    const search = page.getByRole('searchbox', { name: 'Cari barang' });
+    await search.pressSequentially('tidak ada', { delay: 60 });
+    await expect(page.getByText('Tidak ada barang yang cocok')).toBeVisible();
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue('tidak ada');
+    await page.getByRole('link', { name: 'Tampilkan semua barang' }).click();
+    await expect(page.getByRole('link', { name: 'Laptop E2E' })).toBeVisible();
+    await expect(search).toHaveValue('');
+
+    // Teks dihapus saat pencarian lama masih berjalan: hasil lama tidak boleh menang.
+    await page.route('**/__data.json?*search=zzz*', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await route.continue().catch(() => {});
+    });
+    const started = page.waitForRequest(/__data\.json\?.*search=zzz/);
+    await search.fill('zzz');
+    await started;
+    await search.fill('');
+    await page.waitForTimeout(2500);
+    await expect(page).toHaveURL(/\/app\/items$/);
+    await expect(page.getByRole('link', { name: 'Laptop E2E' })).toBeVisible();
+  });
+
   await test.step('unggah, pindai, unduh', async () => {
     await page.goto('/app/documents');
     await page.fill('#doc-title', 'Nota E2E');
     await page.selectOption('#doc-item', { label: 'Laptop E2E' });
-    await page.setInputFiles('#doc-file', { name: 'nota.pdf', mimeType: 'application/pdf', buffer: PDF });
+    await page.setInputFiles('#doc-file', { name: 'nota.txt', mimeType: 'text/plain', buffer: PDF });
+    await expect(page.locator('#doc-file-error')).toContainText('Hanya berkas PDF, JPG, atau PNG');
+    const dropped = await page.evaluateHandle((text) => {
+      const data = new DataTransfer();
+      data.items.add(new File([text], 'nota.pdf', { type: 'application/pdf' }));
+      return data;
+    }, PDF.toString('latin1'));
+    await page.getByRole('group', { name: /^Berkas/ }).dispatchEvent('drop', { dataTransfer: dropped });
     await page.getByRole('button', { name: /Unggah & pindai/ }).click();
     await expect(page.getByText('Dokumen tersedia', { exact: true })).toBeVisible({ timeout: 30_000 });
     await expectAccessible(page);

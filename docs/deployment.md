@@ -179,7 +179,8 @@ longgar; jangan dipakai di produksi).
    dengan `RUN_MIGRATIONS=true`). Worker harus `RUN_MIGRATIONS=false`.
 3. Deploy API baru, cek `/health/live` dan `/health/ready`.
 4. Deploy worker baru.
-5. Deploy web baru, cek halaman publik dan login.
+5. Deploy web baru, cek halaman publik, login, dan tombol Keluar. Bila
+   `Caddyfile` berubah, mulai ulang Caddy; `up -d` saja tidak memuat ulang berkas itu.
 6. Uji sintetis: register/login akun uji, unggah PDF uji, unduh, ekspor.
 7. Aktifkan trafik.
 

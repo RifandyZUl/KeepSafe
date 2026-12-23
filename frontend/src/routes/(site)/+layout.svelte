@@ -1,6 +1,7 @@
 <script lang="ts">
   import Brand from '#lib/components/Brand.svelte';
   import Icon from '#lib/components/Icon.svelte';
+  import NavBar from '#lib/components/NavBar.svelte';
   import ThemeToggle from '#lib/components/ThemeToggle.svelte';
 
   let { children } = $props();
@@ -8,7 +9,7 @@
 </script>
 
 <div class="flex min-h-screen flex-col">
-  <header class="brand-bar sticky top-0 z-30">
+  <NavBar>
     <div
       class="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6"
     >
@@ -25,7 +26,7 @@
         <a href="/register" class="btn btn-primary btn-sm">Daftar</a>
       </div>
     </div>
-  </header>
+  </NavBar>
 
   <main id="main" class="flex-1">
     {@render children()}

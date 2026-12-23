@@ -1,9 +1,32 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
+  import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
   import Icon from '#lib/components/Icon.svelte';
   import { formatDateOnly, formatPrice } from '#lib/format';
   import type { PageData } from './$types';
 
   let { data }: { data: PageData } = $props();
+
+  let query = $state(untrack(() => data.search));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  function searchSoon() {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      const search = query.trim();
+      // Selalu bernavigasi, juga bila teksnya kembali semula: itu membatalkan pencarian yang masih berjalan.
+      void goto(search ? `/app/items?${new URLSearchParams({ search })}` : '/app/items', {
+        reset: false,
+        replace: true
+      });
+    }, 300);
+  }
+
+  beforeNavigate(() => clearTimeout(timer));
+  // Hasil pencarian langsung ('goto') tidak boleh menimpa huruf yang sedang diketik.
+  afterNavigate(({ type }) => {
+    if (type !== 'goto' && type !== 'enter') query = data.search;
+  });
 
   function nextHref(cursor: string): string {
     const params = new URLSearchParams();
@@ -41,7 +64,8 @@
         name="search"
         type="search"
         placeholder="Cari nama, toko, atau deskripsi barang…"
-        value={data.search || null}
+        bind:value={query}
+        oninput={searchSoon}
         maxlength="100"
       />
     </div>
@@ -81,7 +105,7 @@
 {:else}
   <ul class="mt-5 grid gap-3">
     {#each data.items as item (item.id)}
-      <li class="card group p-4 sm:p-5">
+      <li class="card group p-4 transition hover:-translate-y-0.5 hover:shadow-lift sm:p-5">
         <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div class="min-w-0">
             <a href="/app/items/{item.id}" class="font-display text-[1.35rem] font-semibold leading-tight hover:text-brand hover:underline">

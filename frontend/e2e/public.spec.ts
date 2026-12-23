@@ -37,6 +37,16 @@ test.describe('halaman publik', () => {
     expect(errors).toEqual([]);
   });
 
+  test('navbar hilang saat digulir turun dan kembali saat digulir naik', async ({ page }) => {
+    await page.goto('/legal/privacy');
+    await expectHydrated(page);
+    const navbar = page.getByRole('banner');
+    await page.evaluate(() => window.scrollTo({ top: 900, behavior: 'instant' }));
+    await expect(navbar).not.toBeInViewport();
+    await page.evaluate(() => window.scrollTo({ top: 600, behavior: 'instant' }));
+    await expect(navbar).toBeInViewport();
+  });
+
   test('halaman hukum dapat dibuka dan halaman masuk ditandai noindex', async ({ page, request }) => {
     const errors = trackErrors(page);
     for (const path of ['/legal/privacy', '/legal/terms']) {

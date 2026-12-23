@@ -171,7 +171,7 @@
     resize: vertical;
   }
 
-  /* Header dan sidebar hijau. Token ditimpa di sini agar tombol, tautan, dan
+  /* Navbar hijau. Token ditimpa di sini agar tombol, tautan, dan
      logo di dalamnya ikut terbaca tanpa kelas tambahan. */
   .brand-bar {
     --color-ink: #ffffff;
@@ -188,6 +188,50 @@
     --color-line-strong: rgb(255 255 255 / 0.6);
     background: light-dark(#0a7c72, #0b534d);
     color: var(--color-ink);
+  }
+
+  /* Muncul setelah 150 ms agar halaman yang cepat tidak berkedip. */
+  .nav-progress {
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: 50;
+    height: 3px;
+    background: var(--color-amber);
+    transform-origin: left;
+    animation: nav-progress 8s 150ms cubic-bezier(0.1, 0.7, 0.2, 1) both;
+  }
+
+  @keyframes nav-progress {
+    from {
+      transform: scaleX(0);
+    }
+    to {
+      transform: scaleX(0.95);
+    }
+  }
+
+  /* Kartu naik saat digulir ke layar; browser tanpa dukungan langsung menampilkannya. */
+  .reveal {
+    transition:
+      translate 150ms ease,
+      box-shadow 150ms ease;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    @supports (animation-timeline: view()) {
+      .reveal {
+        animation: reveal linear both;
+        animation-timeline: view();
+        animation-range: entry 0% entry 60%;
+      }
+    }
+  }
+
+  @keyframes reveal {
+    from {
+      opacity: 0;
+      transform: translateY(1.5rem);
+    }
   }
 
   .btn {

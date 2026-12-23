@@ -9,7 +9,9 @@ import type { UserView } from '#lib/types';
 const STATIC_SECURITY_HEADERS: Record<string, string> = {
   'x-content-type-options': 'nosniff',
   'x-frame-options': 'DENY',
-  'referrer-policy': 'no-referrer',
+  // Bukan `no-referrer`: browser lalu mengirim `Origin: null` pada formulir biasa
+  // (Keluar, atau formulir sebelum JavaScript siap) dan cek CSRF menolaknya.
+  'referrer-policy': 'same-origin',
   'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=()',
   'cross-origin-opener-policy': 'same-origin',
   'cross-origin-resource-policy': 'same-origin'

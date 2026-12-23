@@ -27,6 +27,7 @@
   let notes = $state('');
   let file = $state<File | null>(null);
   let fileInput = $state<HTMLInputElement | null>(null);
+  let dragging = $state(false);
   let formErrors = $state<Record<string, string>>({});
 
   // Upload lifecycle
@@ -79,13 +80,23 @@
     formErrors = {};
   }
 
-  function onFileChange(event: Event) {
+  function onFileChange() {
     onFieldChange();
-    const input = event.currentTarget as HTMLInputElement;
-    file = input.files && input.files[0] ? input.files[0] : null;
+    file = fileInput?.files?.[0] ?? null;
     if (!file) return;
     const problem = fileProblem(file);
     if (problem) formErrors = { ...formErrors, file: problem };
+  }
+
+  function onDrop(event: DragEvent) {
+    event.preventDefault();
+    dragging = false;
+    const dropped = event.dataTransfer?.files[0];
+    if (!dropped || !fileInput || busy) return;
+    const one = new DataTransfer();
+    one.items.add(dropped);
+    fileInput.files = one.files;
+    onFileChange();
   }
 
   function asFailure(status: number, body: { error?: ApiErrorBody } | null): ApiFailure {
@@ -370,8 +381,20 @@
           {#if formErrors.notes}<p class="field-error">{formErrors.notes}</p>{/if}
         </div>
 
-        <div class="sm:col-span-2">
-          <label class="label" for="doc-file">Berkas <span class="text-rust" aria-hidden="true">*</span></label>
+        <div
+          class="rounded-xl border-2 border-dashed p-4 transition-colors sm:col-span-2 {dragging
+            ? 'border-accent bg-brand-soft'
+            : 'border-line-strong'}"
+          role="group"
+          aria-labelledby="doc-file-label"
+          ondragover={(event) => {
+            event.preventDefault();
+            dragging = true;
+          }}
+          ondragleave={() => (dragging = false)}
+          ondrop={onDrop}
+        >
+          <label class="label" id="doc-file-label" for="doc-file">Berkas <span class="text-rust" aria-hidden="true">*</span></label>
           <input
             class="input file:mr-3 file:rounded-md file:border-0 file:bg-brand-soft file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-brand hover:file:cursor-pointer"
             id="doc-file"
@@ -385,7 +408,7 @@
             disabled={busy}
           />
           <p class="hint mt-1.5" id="doc-file-hint">
-            Tipe berkas ditentukan dari isinya, bukan dari ekstensi. Berkas yang isinya tidak cocok
+            Seret berkas ke kotak ini atau pilih dari perangkat. Tipe berkas ditentukan dari isinya, bukan dari ekstensi. Berkas yang isinya tidak cocok
             akan ditolak.
           </p>
           {#if formErrors.file}<p class="field-error" id="doc-file-error">{formErrors.file}</p>{/if}

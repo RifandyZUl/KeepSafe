@@ -2,6 +2,7 @@
   import { page } from '$app/state';
   import Brand from '#lib/components/Brand.svelte';
   import Icon, { type IconName } from '#lib/components/Icon.svelte';
+  import NavBar from '#lib/components/NavBar.svelte';
   import ThemeToggle from '#lib/components/ThemeToggle.svelte';
 
   let { data, children } = $props();
@@ -53,69 +54,63 @@
   {/each}
 {/snippet}
 
-<div class="min-h-screen lg:flex">
-  <!-- Desktop sidebar -->
-  <aside class="brand-bar sticky top-0 hidden h-screen w-64 shrink-0 flex-col lg:flex">
-    <div class="px-5 pb-4 pt-5">
-      <Brand href="/app" />
-    </div>
-    <nav aria-label="Navigasi area pengguna" class="flex-1 px-3">
-      <ul class="grid gap-0.5">
-        {@render sidebarLinks(primary)}
-      </ul>
-      <p class="mt-6 px-3 font-sans text-[0.68rem] font-bold uppercase tracking-[0.14em] text-ink-faint">
-        Pengaturan
-      </p>
-      <ul class="mt-2 grid gap-0.5">
-        {@render sidebarLinks(secondary)}
-      </ul>
-    </nav>
-    <div class="border-t border-line p-4">
-      <div class="flex items-center gap-2.5">
-        <span class="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-muted text-ink-soft">
-          <Icon name="user" size={17} />
-        </span>
-        <div class="min-w-0">
-          <p class="truncate text-sm font-semibold" title={data.user.email}>{data.user.email}</p>
-          <p class="truncate text-xs text-ink-faint">Zona waktu: {data.user.timezone}</p>
-        </div>
-      </div>
-      <div class="mt-3 flex items-center gap-2">
-        <form method="POST" action="/logout" class="flex-1">
-          <button class="btn btn-secondary btn-sm w-full" type="submit">
-            <Icon name="logout" size={15} /> Keluar
-          </button>
-        </form>
-        <ThemeToggle />
-      </div>
-    </div>
-  </aside>
-
-  <div class="flex min-w-0 flex-1 flex-col">
-    <!-- Mobile / tablet top bar -->
-    <header class="brand-bar sticky top-0 z-30 flex items-center justify-between gap-3 px-4 py-3 lg:hidden">
+<div class="min-h-screen">
+  <NavBar>
+    <div class="flex items-center justify-between gap-3 px-4 py-3 lg:px-5">
       <Brand href="/app" />
       <div class="flex items-center gap-1.5">
         <ThemeToggle />
-        <a href="/app/settings/privacy" class="btn btn-ghost btn-sm" aria-label="Privasi dan data">
+        <a href="/app/settings/privacy" class="btn btn-ghost btn-sm lg:hidden" aria-label="Privasi dan data">
           <Icon name="shield" size={18} />
         </a>
         <form method="POST" action="/logout">
           <button class="btn btn-ghost btn-sm" type="submit" aria-label="Keluar dari akun">
-            <Icon name="logout" size={18} />
+            <Icon name="logout" size={18} /> <span class="hidden lg:inline">Keluar</span>
           </button>
         </form>
       </div>
-    </header>
+    </div>
+  </NavBar>
 
-    <main id="main" class="mx-auto w-full max-w-5xl flex-1 px-4 pb-28 pt-6 sm:px-6 lg:px-10 lg:pb-14 lg:pt-9">
-      {@render children()}
-    </main>
+  <div class="lg:flex">
+    <!-- Desktop sidebar -->
+    <aside class="hidden w-64 shrink-0 border-r border-line bg-card lg:block">
+      <div class="sticky top-16 flex h-[calc(100vh-4rem)] flex-col pt-5">
+        <nav aria-label="Navigasi area pengguna" class="flex-1 px-3">
+          <ul class="grid gap-0.5">
+            {@render sidebarLinks(primary)}
+          </ul>
+          <p class="mt-6 px-3 font-sans text-[0.68rem] font-bold uppercase tracking-[0.14em] text-ink-faint">
+            Pengaturan
+          </p>
+          <ul class="mt-2 grid gap-0.5">
+            {@render sidebarLinks(secondary)}
+          </ul>
+        </nav>
+        <div class="border-t border-line p-4">
+          <div class="flex items-center gap-2.5">
+            <span class="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-muted text-ink-soft">
+              <Icon name="user" size={17} />
+            </span>
+            <div class="min-w-0">
+              <p class="truncate text-sm font-semibold" title={data.user.email}>{data.user.email}</p>
+              <p class="truncate text-xs text-ink-faint">Zona waktu: {data.user.timezone}</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
 
-    <footer class="hidden border-t border-line px-10 py-4 text-xs text-ink-faint lg:block">
-      KeepSafe beta · Pengingat hanya tampil di aplikasi, bukan notifikasi yang dijamin terkirim ·
-      © {year}
-    </footer>
+    <div class="flex min-w-0 flex-1 flex-col">
+      <main id="main" class="mx-auto w-full max-w-5xl flex-1 px-4 pb-28 pt-6 sm:px-6 lg:px-10 lg:pb-14 lg:pt-9">
+        {@render children()}
+      </main>
+
+      <footer class="hidden border-t border-line px-10 py-4 text-xs text-ink-faint lg:block">
+        KeepSafe beta · Pengingat hanya tampil di aplikasi, bukan notifikasi yang dijamin terkirim ·
+        © {year}
+      </footer>
+    </div>
   </div>
 
   <!-- Mobile bottom navigation -->

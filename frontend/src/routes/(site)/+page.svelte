@@ -170,7 +170,7 @@
     </div>
     <ol class="mt-10 grid gap-5 md:grid-cols-3">
       {#each steps as step}
-        <li class="card relative flex flex-col p-6">
+        <li class="card reveal relative flex flex-col p-6 hover:-translate-y-1 hover:shadow-lift">
           <div class="flex items-center justify-between">
             <span class="grid h-11 w-11 place-items-center rounded-xl bg-brand-soft text-brand">
               <Icon name={step.icon} size={21} />
@@ -267,7 +267,7 @@
     </div>
     <div class="mt-10 grid gap-4 sm:grid-cols-2">
       {#each safety as item}
-        <div class="card p-5">
+        <div class="card reveal p-5 hover:-translate-y-1 hover:shadow-lift">
           <div class="flex items-center gap-2.5">
             <span class="grid h-8 w-8 place-items-center rounded-lg bg-brand-soft text-brand">
               <Icon name={item.icon} size={17} />

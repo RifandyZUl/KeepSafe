@@ -323,7 +323,7 @@ untuk pelacakan; kebijakan retensinya ada di
   dan `ws:`/`wss:` untuk HMR. `app.html` tidak memakai atribut `style` inline;
   `#app-shell { display: contents; }` ada di `app.css`.
 - **Header**: `hooks.server.ts` menambahkan `X-Frame-Options: DENY`,
-  `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`,
+  `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`,
   `Permissions-Policy`, dan `Cache-Control: private, no-store` untuk `/app/*`.
 - **Aksesibilitas**: label terlihat, `aria-live` untuk pengumuman status,
   fokus terlihat, target sentuh memadai, `prefers-reduced-motion`, status
