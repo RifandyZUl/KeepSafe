@@ -40,8 +40,8 @@ services:
 
   api:
     build:
-      context: .
-      dockerfile: infra/docker/api.Dockerfile
+      context: ./backend
+      target: api
     restart: unless-stopped
     environment:
       APP_ENV: ${APP_ENV:-development}
@@ -82,8 +82,8 @@ services:
 
   worker:
     build:
-      context: .
-      dockerfile: infra/docker/worker.Dockerfile
+      context: ./backend
+      target: worker
     restart: unless-stopped
     environment:
       APP_ENV: ${APP_ENV:-development}
@@ -118,8 +118,7 @@ services:
 
   web:
     build:
-      context: .
-      dockerfile: infra/docker/web.Dockerfile
+      context: ./frontend
     restart: unless-stopped
     environment:
       # adapter-node requires ORIGIN to match the public origin for form actions.

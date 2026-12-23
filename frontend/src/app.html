@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#1c365d" />
+    <link rel="icon" href="%sveltekit.assets%/logo.svg" type="image/svg+xml" />
+    <title>KeepSafe</title>
+    %sveltekit.head%
+  </head>
+  <body data-sveltekit-preload-data="hover" class="bg-canvas text-ink antialiased">
+    <a
+      href="#main"
+      class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-brand focus:px-4 focus:py-2 focus:text-on-brand"
+      >Lewati ke konten utama</a
+    >
+    <!-- Styled via #app-shell in app.css instead of an inline style attribute so
+         the production Content-Security-Policy can keep style-src 'self'. -->
+    <div id="app-shell">%sveltekit.body%</div>
+  </body>
+</html>

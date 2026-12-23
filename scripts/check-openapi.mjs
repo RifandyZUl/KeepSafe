@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Contract check: every path/method documented in docs/openapi.yaml must exist
-// in the Axum router (apps/api/src/lib.rs), and vice versa. No dependencies.
+// in the Axum router (backend/apps/api/src/lib.rs), and vice versa. No dependencies.
 //
 // Usage: node scripts/check-openapi.mjs
 // Exit code 1 on drift, malformed YAML shape, or an operation without responses.
@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const yamlPath = join(root, 'docs', 'openapi.yaml');
-const routerPath = join(root, 'apps', 'api', 'src', 'lib.rs');
+const routerPath = join(root, 'backend', 'apps', 'api', 'src', 'lib.rs');
 const API_PREFIX = '/api/v1';
 const METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options']);
 

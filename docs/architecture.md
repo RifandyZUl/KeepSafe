@@ -59,16 +59,16 @@ produksi) atau in-memory per proses untuk dev/single-instance; lihat §9.
 
 | Lokasi | Jenis | Tanggung jawab | Tidak boleh tahu tentang |
 |---|---|---|---|
-| `crates/domain` | library murni | Aturan tanpa I/O: validasi email/kata sandi/zona waktu, batas ukuran berkas, deteksi *magic bytes* PDF/JPEG/PNG, sanitasi nama berkas, status garansi & slot pengingat, cursor paginasi | HTTP, SQL, storage |
-| `crates/application` | library use case | `auth`, `items`, `documents`, `warranties`, `reminders`, `dashboard`, `privacy`, `worker`; DTO; `AppError`; port (`ObjectStorage`, `Scanner`, `Mailer`, `PasswordHasher`, `RateLimiter`) | Axum, AWS SDK, ClamAV, Resend (hanya lewat port) |
-| `crates/infra` | library adapter | `Settings` (env + validasi produksi), PostgreSQL pool & migrasi, Argon2id, rate limiter in-memory & PostgreSQL, storage lokal & S3, scanner builtin & ClamAV, mailer file & Resend, tracing | Route HTTP |
-| `apps/api` | binary + library | Router Axum, middleware `guard`, extractor, handler tipis, selubung galat, cookie | Aturan bisnis (mendelegasikan ke `application`) |
-| `apps/worker` | binary | Loop polling outbox, pengingat jatuh tempo, rekonsiliasi berkala, retensi berkala; graceful shutdown | HTTP |
-| `apps/web` | SvelteKit | UI, SSR, form actions, CSP nonce/hash, pengelolaan cookie di sisi server | Akses langsung ke database |
-| `migrations/` | SQL | Skema forward-only dengan constraint sebagai garis pertahanan terakhir | — |
+| `backend/crates/domain` | library murni | Aturan tanpa I/O: validasi email/kata sandi/zona waktu, batas ukuran berkas, deteksi *magic bytes* PDF/JPEG/PNG, sanitasi nama berkas, status garansi & slot pengingat, cursor paginasi | HTTP, SQL, storage |
+| `backend/crates/application` | library use case | `auth`, `items`, `documents`, `warranties`, `reminders`, `dashboard`, `privacy`, `worker`; DTO; `AppError`; port (`ObjectStorage`, `Scanner`, `Mailer`, `PasswordHasher`, `RateLimiter`) | Axum, AWS SDK, ClamAV, Resend (hanya lewat port) |
+| `backend/crates/infra` | library adapter | `Settings` (env + validasi produksi), PostgreSQL pool & migrasi, Argon2id, rate limiter in-memory & PostgreSQL, storage lokal & S3, scanner builtin & ClamAV, mailer file & Resend, tracing | Route HTTP |
+| `backend/apps/api` | binary + library | Router Axum, middleware `guard`, extractor, handler tipis, selubung galat, cookie | Aturan bisnis (mendelegasikan ke `application`) |
+| `backend/apps/worker` | binary | Loop polling outbox, pengingat jatuh tempo, rekonsiliasi berkala, retensi berkala; graceful shutdown | HTTP |
+| `frontend` | SvelteKit | UI, SSR, form actions, CSP nonce/hash, pengelolaan cookie di sisi server | Akses langsung ke database |
+| `backend/migrations/` | SQL | Skema forward-only dengan constraint sebagai garis pertahanan terakhir | — |
 
-Aturan ketergantungan: `apps/* → infra → application → domain`. `domain` tidak
-bergantung pada crate workspace lain. `apps/api` tidak pernah menulis SQL.
+Aturan ketergantungan: `backend/apps/* → infra → application → domain`. `domain` tidak
+bergantung pada crate workspace lain. `backend/apps/api` tidak pernah menulis SQL.
 
 ## 4. Alur permintaan
 
@@ -131,7 +131,7 @@ Dijalankan untuk setiap permintaan di bawah `/api/v1`:
 ### 4.6 Penanganan galat
 
 `AppError` di `application` membawa `ErrorKind` (status HTTP), `code`, `message`
-aman-pengguna, dan `fields` validasi. `apps/api/error.rs` menyerialkannya menjadi
+aman-pengguna, dan `fields` validasi. `backend/apps/api/src/error.rs` menyerialkannya menjadi
 `{ "error": { code, message, request_id, fields? } }`. Galat internal hanya
 mencatat detail ke log (`tracing::error!`) dan mengembalikan pesan generik.
 
@@ -161,7 +161,7 @@ Rincian: [adr/0003-auth-sessions.md](adr/0003-auth-sessions.md).
 
 ## 6. Model data dan invariant
 
-Skema ada di `migrations/0001_init.sql` (satu migrasi, forward-only).
+Skema ada di `backend/migrations/0001_init.sql` (satu migrasi, forward-only).
 
 - **Tipe bisnis**: semua tanggal kalender (`purchased_on`, `start_date`,
   `end_date`, `scheduled_for`) adalah `DATE`. Tidak ada konversi zona waktu
@@ -235,7 +235,7 @@ Poin penting:
 
 Setiap perubahan status yang memerlukan pekerjaan latar belakang menulis baris
 `outbox_events` **dalam transaksi PostgreSQL yang sama** dengan perubahan
-statusnya. Worker (`apps/worker`, logika di `application::worker`):
+statusnya. Worker (`backend/apps/worker`, logika di `application::worker`):
 
 1. **Klaim**: `SELECT … WHERE processed_at IS NULL AND dead_at IS NULL AND
    available_at <= now() AND (locked_until IS NULL OR locked_until < now())

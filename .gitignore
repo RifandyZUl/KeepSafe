@@ -1,18 +1,19 @@
 # Rust
 /target/
+/backend/target/
 **/*.rs.bk
 
 # Node / SvelteKit
 **/node_modules/
-apps/web/.svelte-kit/
-apps/web/build/
-apps/web/.vercel/
+frontend/.svelte-kit/
+frontend/build/
+frontend/.vercel/
 *.tsbuildinfo
 
 # Playwright E2E
-apps/web/test-results/
-apps/web/playwright-report/
-apps/web/blob-report/
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/
 
 # Local environment and runtime data
 .env

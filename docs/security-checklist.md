@@ -183,7 +183,7 @@ Legenda status:
   dan CodeQL (javascript-typescript, security-extended) sudah ada di workflow
   dan action dipin ke commit SHA; hijau di GitHub Actions untuk commit
   `20384cd` (22 Des 2026), versi setelahnya belum dieksekusi. `npm audit` penuh bersih (22 Des 2026). ZAP baseline (pasif) sudah ditulis di `nightly.yml` tetapi belum pernah dijalankan.
-- 🟡 E2E Playwright: 33/33 lulus di Edge, Firefox, dan WebKit terhadap stack
+- 🟡 E2E Playwright: 36/36 lulus di Edge, Firefox, dan WebKit terhadap stack
   Compose lokal, termasuk alur terautentikasi dan axe (landing, header keamanan, 0 galat konsol/CSP, overflow mobile,
   halaman hukum, form auth, validasi daftar, galat login generik, redirect
   `/app`, 404). Belum dieksekusi di nightly dalam versi ini.
@@ -206,6 +206,7 @@ Legenda status:
 ## Cara memverifikasi ulang
 
 ```bash
+cd backend
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 TEST_DATABASE_URL=postgres://keepsafe:keepsafe@127.0.0.1:55432/keepsafe cargo test --workspace
@@ -215,7 +216,7 @@ TEST_DATABASE_URL=postgres://keepsafe:keepsafe@127.0.0.1:55432/keepsafe cargo te
 # TEST_S3_ACCESS_KEY_ID=... TEST_S3_SECRET_ACCESS_KEY=... \
 #   cargo test -p keepsafe-infra s3_storage_roundtrip -- --nocapture
 
-cd apps/web
+cd ../frontend
 npm ci
 npm run check
 npm test
