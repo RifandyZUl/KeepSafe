@@ -19,9 +19,13 @@
 
 <!-- Muncul lagi saat digulir ke atas atau saat isinya mendapat fokus keyboard. -->
 <header
-  class="brand-bar sticky top-0 z-30 transition-transform duration-300 has-focus-visible:translate-y-0 {hidden
+  class="pointer-events-none sticky top-0 z-30 px-3 pt-3 transition-transform duration-300 has-focus-visible:translate-y-0 sm:px-4 {hidden
     ? '-translate-y-full'
     : ''}"
 >
-  {@render children()}
+  <div
+    class="brand-bar pointer-events-auto mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-3 rounded-2xl px-3 shadow-lift sm:px-4"
+  >
+    {@render children()}
+  </div>
 </header>

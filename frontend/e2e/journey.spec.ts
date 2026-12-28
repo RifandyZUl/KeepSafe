@@ -40,6 +40,7 @@ test('daftar, garansi, unggah, ekspor, lalu hapus akun', async ({ page }, info) 
   });
 
   await test.step('keluar lalu masuk lagi', async () => {
+    await page.getByRole('button', { name: 'Akun', exact: true }).click();
     await page.getByRole('button', { name: 'Keluar dari akun' }).click();
     await expect(page).toHaveURL(/\/login$/);
     await page.fill('#email', email);

@@ -2,6 +2,7 @@
   import { page } from '$app/state';
   import Brand from '#lib/components/Brand.svelte';
   import Icon from '#lib/components/Icon.svelte';
+  import NavBar from '#lib/components/NavBar.svelte';
 
   const status = $derived(page.status);
   const message = $derived(page.error?.message ?? 'Terjadi kendala yang tidak terduga.');
@@ -14,9 +15,7 @@
 </svelte:head>
 
 <div class="flex min-h-screen flex-col">
-  <header class="brand-bar px-4 py-3 sm:px-6">
-    <Brand />
-  </header>
+  <NavBar><Brand /></NavBar>
   <main id="main" class="flex flex-1 items-center justify-center px-4 pb-16 sm:px-6">
     <div class="card w-full max-w-lg p-6 text-center sm:p-8">
       <span

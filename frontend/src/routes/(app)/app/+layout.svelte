@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { afterNavigate } from '$app/navigation';
   import { page } from '$app/state';
   import Brand from '#lib/components/Brand.svelte';
   import Icon, { type IconName } from '#lib/components/Icon.svelte';
@@ -31,95 +32,84 @@
     return pathname === item.href || pathname.startsWith(`${item.href}/`);
   }
 
-  const mobileNav: NavItem[] = [...primary, secondary[0]];
-
   const year = new Date().getFullYear();
+
+  let menu: HTMLElement;
+  afterNavigate(() => menu.hidePopover());
 </script>
 
-{#snippet sidebarLinks(items: NavItem[])}
-  {#each items as item}
-    {@const active = isActive(item, page.url.pathname)}
-    <li>
-      <a
-        href={item.href}
-        aria-current={active ? 'page' : undefined}
-        class="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-[0.92rem] font-medium transition-colors {active
-          ? 'bg-brand text-on-brand'
-          : 'text-ink-soft hover:bg-muted hover:text-ink'}"
-      >
-        <Icon name={item.icon} size={18} />
-        {item.label}
-      </a>
-    </li>
-  {/each}
-{/snippet}
-
-<div class="min-h-screen">
+<div class="flex min-h-screen flex-col">
   <NavBar>
-    <div class="flex items-center justify-between gap-3 px-4 py-3 lg:px-5">
+    <div class="flex items-center gap-6">
       <Brand href="/app" />
-      <div class="flex items-center gap-1.5">
-        <ThemeToggle />
-        <a href="/app/settings/privacy" class="btn btn-ghost btn-sm lg:hidden" aria-label="Privasi dan data">
-          <Icon name="shield" size={18} />
-        </a>
-        <form method="POST" action="/logout">
-          <button class="btn btn-ghost btn-sm" type="submit" aria-label="Keluar dari akun">
-            <Icon name="logout" size={18} /> <span class="hidden lg:inline">Keluar</span>
-          </button>
-        </form>
-      </div>
+      <nav aria-label="Navigasi area pengguna" class="hidden md:block">
+        <ul class="flex items-center gap-1">
+          {#each primary as item}
+            <li>
+              <a
+                href={item.href}
+                aria-current={isActive(item, page.url.pathname) ? 'page' : undefined}
+                class="bar-link inline-flex items-center gap-2"
+              >
+                <Icon name={item.icon} size={17} /> {item.label}
+              </a>
+            </li>
+          {/each}
+        </ul>
+      </nav>
+    </div>
+    <div class="flex items-center gap-1">
+      <ThemeToggle />
+      <button class="btn btn-ghost btn-sm" type="button" popovertarget="menu-akun">
+        <Icon name="user" size={18} /> Akun
+      </button>
     </div>
   </NavBar>
 
-  <div class="lg:flex">
-    <!-- Desktop sidebar -->
-    <aside class="hidden w-64 shrink-0 border-r border-line bg-card lg:block">
-      <div class="sticky top-16 flex h-[calc(100vh-4rem)] flex-col pt-5">
-        <nav aria-label="Navigasi area pengguna" class="flex-1 px-3">
-          <ul class="grid gap-0.5">
-            {@render sidebarLinks(primary)}
-          </ul>
-          <p class="mt-6 px-3 font-sans text-[0.68rem] font-bold uppercase tracking-[0.14em] text-ink-faint">
-            Pengaturan
-          </p>
-          <ul class="mt-2 grid gap-0.5">
-            {@render sidebarLinks(secondary)}
-          </ul>
-        </nav>
-        <div class="border-t border-line p-4">
-          <div class="flex items-center gap-2.5">
-            <span class="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-muted text-ink-soft">
-              <Icon name="user" size={17} />
-            </span>
-            <div class="min-w-0">
-              <p class="truncate text-sm font-semibold" title={data.user.email}>{data.user.email}</p>
-              <p class="truncate text-xs text-ink-faint">Zona waktu: {data.user.timezone}</p>
-            </div>
-          </div>
-        </div>
-      </div>
-    </aside>
-
-    <div class="flex min-w-0 flex-1 flex-col">
-      <main id="main" class="mx-auto w-full max-w-5xl flex-1 px-4 pb-28 pt-6 sm:px-6 lg:px-10 lg:pb-14 lg:pt-9">
-        {@render children()}
-      </main>
-
-      <footer class="hidden border-t border-line px-10 py-4 text-xs text-ink-faint lg:block">
-        KeepSafe beta · Pengingat hanya tampil di aplikasi, bukan notifikasi yang dijamin terkirim ·
-        © {year}
-      </footer>
+  <div bind:this={menu} id="menu-akun" popover class="account-menu">
+    <div class="border-b border-line px-3 pb-3 pt-2">
+      <p class="truncate text-sm font-semibold" title={data.user.email}>{data.user.email}</p>
+      <p class="truncate text-xs text-ink-faint">Zona waktu: {data.user.timezone}</p>
     </div>
+    <ul class="mt-2 grid gap-0.5">
+      {#each secondary as item}
+        <li>
+          <a
+            href={item.href}
+            aria-current={isActive(item, page.url.pathname) ? 'page' : undefined}
+            class="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-[0.92rem] font-medium text-ink-soft hover:bg-muted hover:text-ink aria-[current=page]:bg-brand-soft aria-[current=page]:text-brand-strong"
+          >
+            <Icon name={item.icon} size={18} /> {item.label}
+          </a>
+        </li>
+      {/each}
+    </ul>
+    <form method="POST" action="/logout" class="mt-2 border-t border-line pt-2">
+      <button
+        class="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-3 py-2.5 text-[0.92rem] font-medium text-ink-soft hover:bg-muted hover:text-ink"
+        type="submit"
+        aria-label="Keluar dari akun"
+      >
+        <Icon name="logout" size={18} /> Keluar
+      </button>
+    </form>
   </div>
+
+  <main id="main" class="mx-auto w-full max-w-6xl flex-1 px-4 pb-28 pt-7 sm:px-6 md:pb-14 md:pt-10">
+    {@render children()}
+  </main>
+
+  <footer class="mx-auto hidden w-full max-w-6xl border-t border-line px-6 py-4 text-xs text-ink-faint md:block">
+    KeepSafe beta · Pengingat hanya tampil di aplikasi, bukan notifikasi yang dijamin terkirim · © {year}
+  </footer>
 
   <!-- Mobile bottom navigation -->
   <nav
     aria-label="Navigasi area pengguna"
-    class="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden"
+    class="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
   >
-    <ul class="mx-auto grid max-w-lg grid-cols-5">
-      {#each mobileNav as item}
+    <ul class="mx-auto grid max-w-lg grid-cols-4">
+      {#each primary as item}
         {@const active = isActive(item, page.url.pathname)}
         <li>
           <a

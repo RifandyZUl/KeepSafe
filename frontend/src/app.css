@@ -180,14 +180,42 @@
     --color-brand: #ffffff;
     --color-brand-strong: #d9f5f0;
     --color-brand-soft: rgb(0 0 0 / 0.15);
-    --color-on-brand: #075e56;
+    --color-on-brand: #0b4f49;
     --color-accent: #b6f2e8;
     --color-amber: #ffd58a;
     --color-muted: rgb(0 0 0 / 0.15);
     --color-line: rgb(255 255 255 / 0.2);
     --color-line-strong: rgb(255 255 255 / 0.6);
-    background: light-dark(#0a7c72, #0b534d);
+    background: light-dark(#0b4f49, #123c3b);
     color: var(--color-ink);
+  }
+
+  .bar-link {
+    border-radius: 0.6rem;
+    padding: 0.5rem 0.8rem;
+    font-size: 0.92rem;
+    font-weight: 600;
+    color: var(--color-ink-soft);
+    transition: background-color 120ms ease;
+  }
+
+  .bar-link:hover,
+  .bar-link[aria-current='page'] {
+    background: rgb(255 255 255 / 0.14);
+    color: var(--color-ink);
+  }
+
+  /* Menu akun: popover bawaan browser, sejajar dengan tepi kanan navbar. */
+  .account-menu {
+    inset: 5.25rem max(0.75rem, calc((100vw - 72rem) / 2)) auto auto;
+    width: 17rem;
+    margin: 0;
+    padding: 0.5rem;
+    border: 1px solid var(--color-line);
+    border-radius: 1rem;
+    background: var(--color-card);
+    color: var(--color-ink);
+    box-shadow: var(--shadow-lift);
   }
 
   /* Muncul setelah 150 ms agar halaman yang cepat tidak berkedip. */

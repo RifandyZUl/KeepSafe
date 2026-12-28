@@ -10,21 +10,19 @@
 
 <div class="flex min-h-screen flex-col">
   <NavBar>
-    <div
-      class="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6"
-    >
+    <div class="flex items-center gap-6">
       <Brand />
-      <nav aria-label="Navigasi utama" class="hidden items-center gap-6 text-sm font-medium text-ink-soft md:flex">
-        <a class="hover:text-brand" href="/#cara-kerja">Cara kerja</a>
-        <a class="hover:text-brand" href="/#keamanan">Keamanan</a>
-        <a class="hover:text-brand" href="/legal/privacy">Privasi</a>
-        <a class="hover:text-brand" href="/legal/terms">Ketentuan</a>
+      <nav aria-label="Navigasi utama" class="hidden items-center gap-1 md:flex">
+        <a class="bar-link" href="/#cara-kerja">Cara kerja</a>
+        <a class="bar-link" href="/#keamanan">Keamanan</a>
+        <a class="bar-link" href="/legal/privacy">Privasi</a>
+        <a class="bar-link" href="/legal/terms">Ketentuan</a>
       </nav>
-      <div class="flex items-center gap-0.5 sm:gap-2">
-        <ThemeToggle />
-        <a href="/login" class="btn btn-ghost btn-sm px-2 sm:px-3">Masuk</a>
-        <a href="/register" class="btn btn-primary btn-sm">Daftar</a>
-      </div>
+    </div>
+    <div class="flex items-center gap-0.5 sm:gap-2">
+      <ThemeToggle />
+      <a href="/login" class="btn btn-ghost btn-sm px-2 sm:px-3">Masuk</a>
+      <a href="/register" class="btn btn-primary btn-sm">Daftar</a>
     </div>
   </NavBar>
 

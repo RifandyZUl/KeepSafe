@@ -34,7 +34,7 @@
 </script>
 
 <section
-  class="mt-6 max-w-2xl rounded-2xl border border-line bg-card p-5 shadow-lift sm:p-7"
+  class="mt-6 rounded-2xl border border-line bg-card p-5 shadow-lift sm:p-7"
   aria-labelledby="kartu-arsip"
 >
   <div class="flex items-start justify-between gap-4 border-b border-dashed border-line-strong pb-4">
@@ -52,77 +52,79 @@
     {/if}
   </div>
 
-  <dl class="mt-4 grid grid-cols-[auto_1fr] gap-x-5 gap-y-2.5 text-sm">
-    <dt class="text-ink-faint">Dibeli</dt>
-    <dd class="font-medium font-numeric">
-      {item.purchased_on ? formatDateOnly(item.purchased_on) : 'Belum dicatat'}
-    </dd>
-    <dt class="text-ink-faint">Toko</dt>
-    <dd class="min-w-0 break-words font-medium">{item.merchant || 'Belum dicatat'}</dd>
-    <dt class="text-ink-faint">Harga</dt>
-    <dd class="font-medium font-numeric">
-      {item.price ? formatPrice(item.price, item.currency) : 'Belum dicatat'}
-    </dd>
-    <dt class="text-ink-faint">Garansi s.d.</dt>
-    <dd class="font-medium font-numeric">
-      {#if !warranty}
-        Belum dicatat
-      {:else if warranty.end_date}
-        {formatDateOnly(warranty.end_date)} · {formatDaysRemaining(daysLeft).toLowerCase()}
-      {:else}
-        {formatDaysRemaining(null)}
-      {/if}
-      {#if warranties.length > 1}
-        <a href="#garansi-judul" class="link ml-1">+{warranties.length - 1} garansi lain</a>
-      {/if}
-    </dd>
-    <dt class="text-ink-faint">Dokumen</dt>
-    <dd class="flex min-w-0 flex-wrap items-center gap-1.5 font-medium">
-      {#each documents.slice(0, SHOWN_DOCUMENTS) as doc (doc.id)}
-        <a
-          href="/app/documents/{doc.id}"
-          class="inline-flex min-h-6 max-w-full items-center gap-1 rounded-md border border-line bg-canvas px-2 py-0.5 text-xs hover:border-brand hover:text-brand"
-        >
-          <Icon name="file-text" size={13} /> <span class="truncate">{doc.title}</span>
-        </a>
-      {:else}
-        Belum ada
-      {/each}
-      {#if documents.length > SHOWN_DOCUMENTS}
-        <a href="#dokumen-barang" class="link text-xs">+{documents.length - SHOWN_DOCUMENTS} lainnya</a>
-      {/if}
-    </dd>
-    {#if item.description}
-      <dt class="text-ink-faint">Deskripsi</dt>
-      <dd class="min-w-0 whitespace-pre-line break-words text-ink-soft">{item.description}</dd>
-    {/if}
-  </dl>
-
-  {#if daysLeft !== null}
-    <div class="rule-dashed mt-5 pt-4">
-      <h3 class="font-sans text-[0.68rem] font-bold uppercase tracking-[0.16em] text-ink-faint">
-        Jadwal pengingat
-      </h3>
-      <ol class="mt-3 flex justify-between text-center text-[0.72rem] text-ink-soft">
-        {#each STAGES as stage, index (stage.days)}
-          {@const reached = daysLeft <= stage.days}
-          <li class="relative flex flex-1 flex-col items-center gap-1">
-            {#if index < STAGES.length - 1}
-              <span class="absolute left-1/2 top-[0.3rem] h-px w-full bg-line-strong" aria-hidden="true"></span>
-            {/if}
-            <span
-              class="relative h-2.5 w-2.5 rounded-full border-2 {stage.days === 0 ? 'border-rust' : 'border-amber'} {reached
-                ? stage.days === 0
-                  ? 'bg-rust'
-                  : 'bg-amber'
-                : 'bg-card'}"
-              aria-hidden="true"
-            ></span>
-            <span class="font-semibold font-numeric">{stage.label}</span>
-            {#if reached}<span>{stage.days === daysLeft ? 'hari ini' : 'lewat'}</span>{/if}
-          </li>
+  <div class="lg:flex lg:gap-10">
+    <dl class="mt-4 grid flex-1 content-start grid-cols-[auto_1fr] gap-x-5 gap-y-2.5 text-sm">
+      <dt class="text-ink-faint">Dibeli</dt>
+      <dd class="font-medium font-numeric">
+        {item.purchased_on ? formatDateOnly(item.purchased_on) : 'Belum dicatat'}
+      </dd>
+      <dt class="text-ink-faint">Toko</dt>
+      <dd class="min-w-0 break-words font-medium">{item.merchant || 'Belum dicatat'}</dd>
+      <dt class="text-ink-faint">Harga</dt>
+      <dd class="font-medium font-numeric">
+        {item.price ? formatPrice(item.price, item.currency) : 'Belum dicatat'}
+      </dd>
+      <dt class="text-ink-faint">Garansi s.d.</dt>
+      <dd class="font-medium font-numeric">
+        {#if !warranty}
+          Belum dicatat
+        {:else if warranty.end_date}
+          {formatDateOnly(warranty.end_date)} · {formatDaysRemaining(daysLeft).toLowerCase()}
+        {:else}
+          {formatDaysRemaining(null)}
+        {/if}
+        {#if warranties.length > 1}
+          <a href="#garansi-judul" class="link ml-1">+{warranties.length - 1} garansi lain</a>
+        {/if}
+      </dd>
+      <dt class="text-ink-faint">Dokumen</dt>
+      <dd class="flex min-w-0 flex-wrap items-center gap-1.5 font-medium">
+        {#each documents.slice(0, SHOWN_DOCUMENTS) as doc (doc.id)}
+          <a
+            href="/app/documents/{doc.id}"
+            class="inline-flex min-h-6 max-w-full items-center gap-1 rounded-md border border-line bg-canvas px-2 py-0.5 text-xs hover:border-brand hover:text-brand"
+          >
+            <Icon name="file-text" size={13} /> <span class="truncate">{doc.title}</span>
+          </a>
+        {:else}
+          Belum ada
         {/each}
-      </ol>
-    </div>
-  {/if}
+        {#if documents.length > SHOWN_DOCUMENTS}
+          <a href="#dokumen-barang" class="link text-xs">+{documents.length - SHOWN_DOCUMENTS} lainnya</a>
+        {/if}
+      </dd>
+      {#if item.description}
+        <dt class="text-ink-faint">Deskripsi</dt>
+        <dd class="min-w-0 whitespace-pre-line break-words text-ink-soft">{item.description}</dd>
+      {/if}
+    </dl>
+
+    {#if daysLeft !== null}
+      <div class="mt-5 flex-1 border-t border-dashed border-line-strong pt-4 lg:border-l lg:border-t-0 lg:pl-10 lg:pt-0">
+        <h3 class="font-sans text-[0.68rem] font-bold uppercase tracking-[0.16em] text-ink-faint">
+          Jadwal pengingat
+        </h3>
+        <ol class="mt-3 flex justify-between text-center text-[0.72rem] text-ink-soft">
+          {#each STAGES as stage, index (stage.days)}
+            {@const reached = daysLeft <= stage.days}
+            <li class="relative flex flex-1 flex-col items-center gap-1">
+              {#if index < STAGES.length - 1}
+                <span class="absolute left-1/2 top-[0.3rem] h-px w-full bg-line-strong" aria-hidden="true"></span>
+              {/if}
+              <span
+                class="relative h-2.5 w-2.5 rounded-full border-2 {stage.days === 0 ? 'border-rust' : 'border-amber'} {reached
+                  ? stage.days === 0
+                    ? 'bg-rust'
+                    : 'bg-amber'
+                  : 'bg-card'}"
+                aria-hidden="true"
+              ></span>
+              <span class="font-semibold font-numeric">{stage.label}</span>
+              {#if reached}<span>{stage.days === daysLeft ? 'hari ini' : 'lewat'}</span>{/if}
+            </li>
+          {/each}
+        </ol>
+      </div>
+    {/if}
+  </div>
 </section>
