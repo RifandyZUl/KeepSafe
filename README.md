@@ -3,6 +3,7 @@
   <h1>KeepSafe</h1>
   <p><strong>Arsip pribadi untuk nota, kartu garansi, dan manual, dengan pengingat sebelum garansi habis.</strong></p>
   <p>Rust · Axum · PostgreSQL · SvelteKit · TypeScript · Tailwind CSS · Docker</p>
+  <p><strong><a href="https://keepsafe-demo.vercel.app/login">Coba demo online</a></strong> (hanya bisa dilihat; pembukaan pertama bisa butuh belasan detik)</p>
 </div>
 
 ![Dasbor KeepSafe: jumlah barang, dokumen, dan garansi yang segera berakhir](docs/images/dasbor.png)

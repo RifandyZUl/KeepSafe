@@ -1,6 +1,6 @@
 # Demo online
 
-Demo publik berjalan dalam **satu container** ([infra/demo/](../infra/demo/)) berisi
+Demo publik di <https://keepsafe-demo.vercel.app/login> berjalan dalam **satu container** ([infra/demo/](../infra/demo/)) berisi
 PostgreSQL, API, worker, web, dan Caddy. Pengunjung masuk dengan satu akun bersama yang
 sudah terisi di halaman login.
 
