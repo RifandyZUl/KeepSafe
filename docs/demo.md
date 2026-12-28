@@ -6,8 +6,11 @@ sudah terisi di halaman login.
 
 - **Hanya bisa dilihat.** [Caddyfile](../infra/demo/Caddyfile) demo menolak semua permintaan
   yang menulis, kecuali masuk dan keluar. Pendaftaran dan unggahan ikut tertutup.
-- **Data contoh dibuat ulang** setiap container mulai dan setiap hari, supaya "garansi
-  berakhir 7 hari lagi" selalu benar. Tidak ada data yang perlu dicadangkan.
+- **Data contoh ditanam di image** saat build. Tanggalnya digeser setiap container mulai dan
+  setiap jam ([roll.sql](../infra/demo/roll.sql)), supaya "garansi berakhir 7 hari lagi"
+  selalu benar. Tidak ada data yang perlu dicadangkan.
+- **Semua salinan identik.** Vercel bisa menjalankan beberapa container sekaligus dan mengirim
+  satu pengunjung ke mana saja. Karena itu ID barang dan sesi demo sama di setiap salinan.
 - **Bukan contoh deployment produksi.** S3, Resend, dan ClamAV tidak dipakai. Untuk itu
   lihat [deployment.md](deployment.md).
 
@@ -18,7 +21,7 @@ docker build -f infra/demo/Dockerfile -t keepsafe-demo .
 docker run --rm -p 8090:8080 -e PUBLIC_BASE_URL=http://localhost:8090 keepsafe-demo
 ```
 
-Buka <http://localhost:8090/login> setelah muncul `demo data rebuilt`. Cookie login bertanda
+Buka <http://localhost:8090/login> setelah container menyala. Cookie login bertanda
 `Secure`; Chrome, Edge, dan Firefox menerimanya di `localhost`.
 
 ## Vercel
@@ -31,8 +34,7 @@ setiap push ke `main`. Proyeknya memerlukan dua variabel:
 | `PORT` | `8080` |
 | `PUBLIC_BASE_URL` | alamat publiknya, misalnya `https://nama-proyek.vercel.app` |
 
-Container berhenti setelah 5 menit tanpa pengunjung dan data contohnya dibuat ulang saat menyala
-lagi. Karena itu halaman pertama bisa lambat, dan pengunjung kadang perlu masuk lagi.
+Container berhenti setelah 5 menit tanpa pengunjung, jadi halaman pertama sesudahnya bisa lambat.
 
 Host lain yang menjalankan Dockerfile juga bisa dipakai, asalkan mengakhiri HTTPS sendiri dan
 mengisi header `X-Real-IP` dengan alamat pengunjung.

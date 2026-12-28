@@ -1,6 +1,5 @@
-// Fills the public demo with sample data. start.sh runs it at every start and daily, so
-// "expires in 7 days" stays true. It deletes everything the demo account owns first, and
-// talks to the API directly, behind the read-only rule of the Caddyfile.
+// Fills the empty database of the public demo with sample data while the image is built.
+// It talks to the API directly, behind the read-only rule of the Caddyfile.
 import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -28,7 +27,7 @@ async function call(method, path, { json, raw, headers = {} } = {}) {
     body: json ? JSON.stringify(json) : raw,
   });
   if (!response.ok) {
-    throw Object.assign(new Error(`${method} ${path}: HTTP ${response.status}`), { status: response.status });
+    throw new Error(`${method} ${path}: HTTP ${response.status}`);
   }
   return response;
 }
@@ -77,18 +76,8 @@ async function createAccount() {
   await call('POST', '/auth/verify-email', { json: { token, password: DEMO_PASSWORD } });
 }
 
-async function clear(path) {
-  for (;;) {
-    const { items } = await (await call('GET', path)).json();
-    if (!items.length) return;
-    for (const { id } of items) await call('DELETE', `${path}/${id}`);
-  }
-}
-
-async function rebuild() {
+async function addItems() {
   const day = (offset) => new Date(Date.now() + 7 * 3_600_000 + offset * DAY).toISOString().slice(0, 10);
-  await clear('/documents');
-  await clear('/items');
   for (const [name, description, bought, price, merchant, end, provider] of ITEMS) {
     const item = await post('/items', { name, description, purchased_on: day(bought), price, currency: 'IDR', merchant });
     await post('/warranties', {
@@ -105,13 +94,8 @@ async function rebuild() {
   }
 }
 
-try {
-  await signIn();
-} catch (error) {
-  if (error.status !== 401) throw error;
-  await createAccount();
-  await signIn();
-}
-await rebuild();
+await createAccount();
+await signIn();
+await addItems();
 await call('POST', '/auth/logout');
-console.log('demo data rebuilt');
+console.log('demo data ready');

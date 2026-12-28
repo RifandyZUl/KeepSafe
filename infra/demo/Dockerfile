@@ -35,6 +35,9 @@ COPY --from=web /app/build /app/build
 COPY --from=web /app/package.json /app/
 COPY --from=backend /src/target/release/keepsafe-api /src/target/release/keepsafe-worker /usr/local/bin/
 COPY --from=backend /src/migrations /app/migrations
-COPY infra/demo/Caddyfile infra/demo/seed.mjs infra/demo/start.sh /app/
+COPY infra/demo/Caddyfile infra/demo/roll.sql infra/demo/seed.mjs infra/demo/start.sh /app/
 WORKDIR /app
+# Outside the base image's volume, whose content a build throws away.
+ENV PGDATA=/data/postgres
+RUN PUBLIC_BASE_URL=http://localhost bash start.sh bake
 ENTRYPOINT ["bash", "/app/start.sh"]
