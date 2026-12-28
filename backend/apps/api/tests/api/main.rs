@@ -8,6 +8,7 @@
 mod common;
 
 mod audit_regressions;
+mod bearer;
 mod breached_passwords;
 mod failure_modes;
 mod journey;

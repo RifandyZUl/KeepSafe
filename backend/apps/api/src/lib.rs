@@ -30,6 +30,7 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/register", post(handlers::auth::register))
         .route("/auth/verify-email", post(handlers::auth::verify_email))
         .route("/auth/login", post(handlers::auth::login))
+        .route("/auth/token", post(handlers::auth::token))
         .route("/auth/logout", post(handlers::auth::logout))
         .route("/auth/me", get(handlers::auth::me))
         .route(

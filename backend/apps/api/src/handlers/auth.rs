@@ -3,18 +3,19 @@
 use crate::error::ApiResult;
 use crate::extract::{ApiJson, AuthUser, ClientIp};
 use crate::handlers::ListResponse;
-use crate::middleware::{clear_session_cookie, cookie_value, request_id, session_cookie};
+use crate::middleware::{clear_session_cookie, request_id, session_cookie, session_token};
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use keepsafe_application::auth::{self, RevocationResult};
 use keepsafe_application::dto::{
     ChangePasswordInput, ForgotPasswordInput, LoginInput, MessageResponse, RegisterInput,
     ResetPasswordInput, RevokeSessionsInput, UserView, VerifyEmailInput,
 };
+use serde::Serialize;
 
 fn no_content() -> Response {
     StatusCode::NO_CONTENT.into_response()
@@ -71,9 +72,31 @@ pub async fn login(
     Ok(with_cookie(response, cookie))
 }
 
+#[derive(Serialize)]
+pub struct TokenResponse {
+    token: String,
+    expires_at: DateTime<Utc>,
+    user: UserView,
+}
+
+/// `POST /auth/token` — login for the mobile app: the same session as
+/// `/auth/login`, returned in the body for use as a bearer token.
+pub async fn token(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    ApiJson(input): ApiJson<LoginInput>,
+) -> ApiResult<Json<TokenResponse>> {
+    let outcome = auth::login(&state.services, input, &ip, &request_id()).await?;
+    Ok(Json(TokenResponse {
+        token: outcome.session_token,
+        expires_at: outcome.expires_at,
+        user: outcome.user,
+    }))
+}
+
 /// `POST /auth/logout` — always 204 and always clears the cookie.
 pub async fn logout(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Response> {
-    let token = cookie_value(&headers, &state.cookie_name);
+    let token = session_token(&headers, &state.cookie_name);
     auth::logout(&state.services, token.as_deref()).await?;
     let response = no_content();
     Ok(with_cookie(response, clear_session_cookie(&state)))

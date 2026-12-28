@@ -79,7 +79,8 @@ Legenda status:
 - ✅ Logout, revoke satu sesi, revoke semua sesi; reset/hapus akun mencabut
   semua.
 - ✅ Semua metode tidak aman mewajibkan `Origin` exact match + Fetch Metadata;
-  `null` origin ditolak; tanpa CORS.
+  `null` origin ditolak; tanpa CORS. Pengecualian hanya untuk login token dan
+  permintaan bearer tanpa cookie (aplikasi mobile).
 - ✅ Tidak ada mutasi lewat `GET`.
 - ✅ Smoke peramban: cookie sesi tidak terlihat di `document.cookie`.
 

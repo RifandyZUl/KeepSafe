@@ -5,6 +5,8 @@
 //! - Unsafe `/api/v1` methods must carry an `Origin` matching the single
 //!   configured public origin. Fetch Metadata is checked when present and
 //!   rejected if it indicates a cross-site or `no-cors` request.
+//!   The mobile app is exempt: it sends its session as a bearer token, which no
+//!   browser attaches on its own.
 //! - CORS is deliberately not enabled; the browser only talks to its own
 //!   origin through the reverse proxy.
 
@@ -37,6 +39,15 @@ fn is_unsafe(method: &Method) -> bool {
         *method,
         Method::POST | Method::PUT | Method::PATCH | Method::DELETE
     )
+}
+
+/// Issues a session as JSON instead of a cookie, so there is no cookie to abuse.
+pub const TOKEN_PATH: &str = "/api/v1/auth/token";
+
+/// CSRF needs credentials the browser adds by itself. A request with any cookie
+/// is therefore never exempt, even when it also carries a bearer token.
+fn csrf_exempt(path: &str, headers: &HeaderMap) -> bool {
+    path == TOKEN_PATH || (bearer_token(headers).is_some() && !headers.contains_key(header::COOKIE))
 }
 
 fn normalized_origin(value: &str) -> String {
@@ -122,7 +133,8 @@ pub async fn guard(State(state): State<AppState>, request: Request, next: Next) 
     let path = request.uri().path().to_string();
     let started = Instant::now();
 
-    let csrf_ok = csrf_check(&state.allowed_origin, &method, request.headers()).is_ok();
+    let csrf_ok = csrf_exempt(&path, request.headers())
+        || csrf_check(&state.allowed_origin, &method, request.headers()).is_ok();
     let inner = REQUEST_ID
         .scope(request_id.clone(), async move {
             if !csrf_ok {
@@ -155,7 +167,7 @@ pub async fn guard(State(state): State<AppState>, request: Request, next: Next) 
 }
 
 /// Read a cookie value by exact name from the `Cookie` header.
-pub fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
+fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
     for value in headers.get_all(header::COOKIE) {
         let Ok(raw) = value.to_str() else { continue };
         for pair in raw.split(';') {
@@ -171,6 +183,21 @@ pub fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
         }
     }
     None
+}
+
+fn bearer_token(headers: &HeaderMap) -> Option<String> {
+    let (scheme, token) = headers
+        .get(header::AUTHORIZATION)?
+        .to_str()
+        .ok()?
+        .split_once(' ')?;
+    let token = token.trim();
+    (scheme.eq_ignore_ascii_case("bearer") && !token.is_empty()).then(|| token.to_string())
+}
+
+/// Raw session token of the request: bearer (mobile app) or cookie (web).
+pub fn session_token(headers: &HeaderMap, cookie_name: &str) -> Option<String> {
+    bearer_token(headers).or_else(|| cookie_value(headers, cookie_name))
 }
 
 fn build_cookie(name: &str, cookie_secure: bool, token: &str, max_age_secs: i64) -> String {
@@ -216,6 +243,22 @@ mod tests {
         let cleared = build_cleared_cookie("__Host-keepsafe_session", true);
         assert!(cleared.contains("Max-Age=0"));
         assert!(cleared.ends_with("; Secure"));
+    }
+
+    #[test]
+    fn csrf_exempts_only_requests_without_cookies() {
+        let mut headers = HeaderMap::new();
+        assert!(csrf_exempt(TOKEN_PATH, &headers));
+        assert!(!csrf_exempt("/api/v1/items", &headers));
+        headers.insert(header::AUTHORIZATION, HeaderValue::from_static("Basic abc"));
+        assert!(!csrf_exempt("/api/v1/items", &headers));
+        headers.insert(
+            header::AUTHORIZATION,
+            HeaderValue::from_static("Bearer abc"),
+        );
+        assert!(csrf_exempt("/api/v1/items", &headers));
+        headers.insert(header::COOKIE, HeaderValue::from_static("other=1"));
+        assert!(!csrf_exempt("/api/v1/items", &headers));
     }
 
     #[test]

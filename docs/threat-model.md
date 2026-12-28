@@ -62,7 +62,7 @@ flowchart LR
 | Batas | Yang melintas | Yang harus selalu benar |
 |---|---|---|
 | B1 Peramban → Caddy | Semua input, berkas, cookie | Semua input dianggap tidak tepercaya; hanya Caddy yang membuka port publik |
-| B2 Caddy/Web → API | Cookie sesi, `Origin`, `X-Forwarded-For` | API memeriksa ulang sesi, pemilik, dan CSRF; `TRUST_PROXY_HOPS` sama dengan jumlah proxy sebenarnya |
+| B2 Caddy/Web → API | Cookie sesi atau token bearer (mobile), `Origin`, `X-Forwarded-For` | API memeriksa ulang sesi, pemilik, dan CSRF; `TRUST_PROXY_HOPS` sama dengan jumlah proxy sebenarnya |
 | B3 API/Worker → PostgreSQL | Metadata, hash kredensial, job | Kueri berparameter dan selalu menyaring pemilik |
 | B4 API/Worker → Storage | Isi berkas, ZIP ekspor | Kunci dibentuk server; `clean/` hanya ditulis worker setelah pindai bersih |
 | B5 Worker → ClamAV | Isi berkas, TCP tanpa autentikasi | Jaringan privat; galat atau tanpa jawaban = tidak pernah `available` |
@@ -106,7 +106,7 @@ flowchart LR
 | DoS | Mengunci login satu korban dengan 10 percobaan salah per 15 menit | Sesi yang sudah masuk tidak terpengaruh; jatah pulih otomatis | Uji 429 per email | Diterima: harga dari pembatasan tebakan per akun |
 | DoS | Ekspor besar atau job beracun mematikan worker | ZIP dialirkan lewat disk; job yang melewati `max_attempts` ditutup sebelum dijalankan | Integrasi `a_job_that_keeps_killing_the_worker_is_abandoned`; puncak 59 MiB untuk ekspor 60 MiB | Disk sementara harus cukup untuk kuota akun; belum diulang dengan batas RAM container |
 | DoS | Scanner mati/backlog | Retry backoff, dead-letter, rekonsiliasi `scanning` macet, fail-closed | Unit worker | Belum ada alert backlog/scan failure |
-| **Elevation of privilege** | CSRF pada aksi sensitif | `Origin` exact match + Fetch Metadata untuk semua metode tidak aman, `SameSite=Lax`, tanpa GET mutasi, re-auth | Uji CSRF 403 | Klien non-browser harus mengirim `Origin` dengan benar |
+| **Elevation of privilege** | CSRF pada aksi sensitif | `Origin` exact match + Fetch Metadata untuk semua metode tidak aman (kecuali token bearer tanpa cookie), `SameSite=Lax`, tanpa GET mutasi, re-auth | Uji CSRF 403 | Klien non-browser memakai token bearer atau mengirim `Origin` dengan benar |
 | Elevation of privilege | Reset token dipakai ulang/ditebak | Token 256-bit, hash di DB, sekali pakai, TTL 30 menit, semua sesi dicabut | Uji verify/reset + replay | Email pengguna dapat dikompromikan |
 | Elevation of privilege | Eskalasi lewat field mass-assignment | `deny_unknown_fields`, DTO allowlist, tidak ada `role`/`is_admin` | Unit/integrasi | — |
 | Elevation of privilege | SQL injection | SQLx query berparameter; SQL dinamis hanya untuk kolom tetap dengan `AssertSqlSafe` | Review + clippy | Query dinamis baru harus di-review ketat |

@@ -12,10 +12,10 @@ use keepsafe_application::auth::{AuthContext, authenticate_session};
 use serde::de::DeserializeOwned;
 
 use crate::error::ApiError;
-use crate::middleware::cookie_value;
+use crate::middleware::session_token;
 use crate::state::AppState;
 
-/// Cookie-authenticated user. Missing, expired, revoked, or idle sessions all
+/// User authenticated by session cookie or bearer token. Missing, expired, revoked, or idle sessions all
 /// receive the same generic 401 response.
 pub struct AuthUser(pub AuthContext);
 
@@ -26,7 +26,7 @@ impl FromRequestParts<AppState> for AuthUser {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
-        let token = cookie_value(&parts.headers, &state.cookie_name)
+        let token = session_token(&parts.headers, &state.cookie_name)
             .ok_or_else(|| ApiError(AppError::unauthorized()))?;
         let auth = authenticate_session(&state.services, &token)
             .await

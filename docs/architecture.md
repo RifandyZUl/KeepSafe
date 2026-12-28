@@ -103,7 +103,9 @@ Dijalankan untuk setiap permintaan di bawah `/api/v1`:
 2. Untuk metode tidak aman (`POST`, `PUT`, `PATCH`, `DELETE`): mewajibkan
    `Origin` sama persis dengan `PUBLIC_BASE_URL` (origin `null` ditolak), dan
    bila ada, `Sec-Fetch-Site: same-origin` serta `Sec-Fetch-Mode` bernilai
-   `same-origin` atau `cors`. Gagal → `403 csrf_failed`.
+   `same-origin` atau `cors`. Gagal → `403 csrf_failed`. Dikecualikan: login aplikasi
+   mobile (`POST /auth/token`, tidak memasang cookie) dan permintaan `Authorization: Bearer`
+   **tanpa** cookie, karena browser tidak pernah menyertakan token itu sendiri.
 3. Meneruskan ke router. Badan JSON dibatasi 1 MiB (`DefaultBodyLimit`).
 4. Menambahkan header keamanan: `X-Content-Type-Options: nosniff`,
    `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cache-Control:

@@ -76,6 +76,7 @@ servers:
     description: Origin publik yang sama (melalui reverse proxy).
 security:
   - cookieAuth: []
+  - bearerAuth: []
 tags:
   - name: Health
   - name: Auth
@@ -202,6 +203,44 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/UserView" }
+        "401":
+          description: Kredensial tidak valid.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "403":
+          description: Email belum diverifikasi (`email_not_verified`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /auth/token:
+    post:
+      tags: [Auth]
+      summary: Masuk dari aplikasi mobile
+      description: |
+        Aturan dan batas percobaannya sama dengan `/auth/login`, tetapi sesi
+        dikembalikan sebagai token bearer di badan respons, tanpa cookie.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginInput" }
+      responses:
+        "200":
+          description: Berhasil masuk.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, expires_at, user]
+                properties:
+                  token: { type: string }
+                  expires_at: { type: string, format: date-time }
+                  user: { $ref: "#/components/schemas/UserView" }
         "401":
           description: Kredensial tidak valid.
           content:
@@ -922,6 +961,12 @@ components:
       description: >-
         Di produksi namanya `__Host-keepsafe_session` dengan atribut `Secure`.
         Nilai adalah token acak 256-bit opaque.
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: >-
+        Untuk aplikasi mobile; token berasal dari `/auth/token`. Permintaan
+        tanpa cookie yang memakai bearer tidak memerlukan header `Origin`.
 
   parameters:
     Id:

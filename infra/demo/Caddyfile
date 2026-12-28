@@ -20,13 +20,14 @@
 	# `type`, the API client reads `error.code`.
 	@write {
 		not method GET HEAD
-		not path /login /logout /api/v1/auth/login /api/v1/auth/logout
+		not path /login /logout /api/v1/auth/login /api/v1/auth/token /api/v1/auth/logout
 	}
 	# Several copies of this container answer one visitor, and a session exists only in the
 	# copy that made it. So any session becomes the one baked into every copy. Signing out
 	# keeps its own, or it would end the shared one.
 	@session not path /logout /api/v1/auth/logout
 	request_header @session Cookie "__Host-keepsafe_session=[^;]+" "__Host-keepsafe_session=demo"
+	request_header @session Authorization "Bearer .+" "Bearer demo"
 
 	route {
 		header @write Content-Type application/json
