@@ -62,7 +62,7 @@
   }
 </script>
 
-<form class="card mt-6 grid gap-5 p-5 sm:p-7" novalidate onsubmit={save}>
+<form class="card grid gap-5 p-5 sm:p-7" novalidate onsubmit={save}>
   <h2 class="text-xl">Ubah informasi barang</h2>
   <div>
     <label class="label" for="edit-name">Nama barang <span class="text-rust" aria-hidden="true">*</span></label>

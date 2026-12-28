@@ -110,41 +110,43 @@
   </div>
 {/if}
 
-{#if editingItem}
-  <EditItemForm {item} {report} onclose={() => (editingItem = false)} />
-{:else}
-  <ArchiveCard {item} {warranties} {documents} />
-{/if}
-
-<!-- Warranties -->
-<section class="mt-8" aria-labelledby="garansi-judul">
-  <div class="flex items-end justify-between gap-3">
-    <div>
-      <h2 id="garansi-judul" class="text-2xl">Garansi</h2>
-      <p class="mt-1 text-sm text-ink-soft">
-        Satu barang bisa punya beberapa garansi, misalnya garansi toko dan garansi pabrikan.
-      </p>
-    </div>
-  </div>
-
-  {#if warranties.length === 0}
-    <div class="card-flat mt-4 border-dashed p-5 text-sm text-ink-soft">
-      Belum ada garansi untuk barang ini. Tambahkan di formulir di bawah — tanggal berakhir
-      menentukan status dan pengingat.
-    </div>
+<div class="mt-8 grid gap-10 {editingItem ? '' : 'lg:grid-cols-[26rem_minmax(0,1fr)] lg:items-start lg:gap-12'}">
+  {#if editingItem}
+    <EditItemForm {item} {report} onclose={() => (editingItem = false)} />
   {:else}
-    <ul class="mt-4 grid gap-4">
-      {#each warranties as warranty (warranty.id)}
-        <WarrantyCard {warranty} {documents} titles={data.documentTitles} {report} />
-      {/each}
-    </ul>
+    <ArchiveCard {item} {warranties} {documents} />
   {/if}
 
-  <NewWarrantyForm itemId={item.id} {report} />
-</section>
+  <!-- Warranties -->
+  <section class="min-w-0" aria-labelledby="garansi-judul">
+    <div class="flex items-end justify-between gap-3">
+      <div>
+        <h2 id="garansi-judul" class="text-2xl">Garansi</h2>
+        <p class="mt-1 text-sm text-ink-soft">
+          Satu barang bisa punya beberapa garansi, misalnya garansi toko dan garansi pabrikan.
+        </p>
+      </div>
+    </div>
+
+    {#if warranties.length === 0}
+      <div class="card-flat mt-4 border-dashed p-5 text-sm text-ink-soft">
+        Belum ada garansi untuk barang ini. Tambahkan di formulir di bawah — tanggal berakhir
+        menentukan status dan pengingat.
+      </div>
+    {:else}
+      <ul class="mt-4 grid gap-4">
+        {#each warranties as warranty (warranty.id)}
+          <WarrantyCard {warranty} {documents} titles={data.documentTitles} {report} />
+        {/each}
+      </ul>
+    {/if}
+
+    <NewWarrantyForm itemId={item.id} {report} />
+  </section>
+</div>
 
 <!-- Documents -->
-<section class="mt-8" aria-labelledby="dokumen-barang">
+<section class="mt-12" aria-labelledby="dokumen-barang">
   <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
     <div>
       <h2 id="dokumen-barang" class="text-2xl">Dokumen barang ini</h2>

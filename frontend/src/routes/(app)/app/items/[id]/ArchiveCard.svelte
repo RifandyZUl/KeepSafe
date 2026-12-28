@@ -33,27 +33,36 @@
   const daysLeft = $derived(warranty?.days_remaining ?? null);
 </script>
 
-<section
-  class="mt-6 rounded-2xl border border-line bg-card p-5 shadow-lift sm:p-7"
-  aria-labelledby="kartu-arsip"
->
-  <div class="flex items-start justify-between gap-4 border-b border-dashed border-line-strong pb-4">
-    <h2 id="kartu-arsip" class="text-2xl">Kartu arsip</h2>
-    {#if status}
-      <span
-        class="inline-flex shrink-0 rotate-[2deg] items-center gap-1.5 rounded-md border-2 px-2.5 py-1 text-[0.7rem] font-bold uppercase tracking-wider {STAMP[
-          status.tone
-        ]}"
-        title={status.description}
-      >
-        <Icon name={status.icon} size={14} strokeWidth={2.1} />
-        {status.label}
-      </span>
-    {/if}
-  </div>
+<!-- Tampilannya sama dengan contoh kartu di beranda. -->
+<section class="relative mx-auto w-full max-w-md" aria-label="Kartu arsip">
+  <div
+    class="absolute -right-2 bottom-8 left-1/3 top-4 hidden rotate-[5deg] rounded-2xl border border-line bg-muted shadow-card sm:block"
+    aria-hidden="true"
+  ></div>
+  <div
+    class="absolute -left-1 bottom-0 right-2/5 top-16 hidden -rotate-[4deg] rounded-2xl border border-line bg-muted shadow-card sm:block"
+    aria-hidden="true"
+  ></div>
+  <article class="relative rotate-[-1.2deg] rounded-2xl border border-line bg-card p-5 shadow-lift sm:p-7">
+    <div class="border-b border-dashed border-line-strong pb-4">
+      <div class="flex items-center justify-between gap-4">
+        <p class="font-sans text-[0.68rem] font-bold uppercase tracking-[0.16em] text-ink-faint">Kartu arsip</p>
+        {#if status}
+          <span
+            class="inline-flex shrink-0 rotate-[2deg] items-center gap-1.5 rounded-md border-2 px-2.5 py-1 text-[0.7rem] font-bold uppercase tracking-wider {STAMP[
+              status.tone
+            ]}"
+            title={status.description}
+          >
+            <Icon name={status.icon} size={14} strokeWidth={2.1} />
+            {status.label}
+          </span>
+        {/if}
+      </div>
+      <h2 class="mt-1.5 break-words text-2xl">{item.name}</h2>
+    </div>
 
-  <div class="lg:flex lg:gap-10">
-    <dl class="mt-4 grid flex-1 content-start grid-cols-[auto_1fr] gap-x-5 gap-y-2.5 text-sm">
+    <dl class="mt-4 grid grid-cols-[auto_1fr] gap-x-5 gap-y-2.5 text-sm">
       <dt class="text-ink-faint">Dibeli</dt>
       <dd class="font-medium font-numeric">
         {item.purchased_on ? formatDateOnly(item.purchased_on) : 'Belum dicatat'}
@@ -100,7 +109,7 @@
     </dl>
 
     {#if daysLeft !== null}
-      <div class="mt-5 flex-1 border-t border-dashed border-line-strong pt-4 lg:border-l lg:border-t-0 lg:pl-10 lg:pt-0">
+      <div class="rule-dashed mt-5 pt-4">
         <h3 class="font-sans text-[0.68rem] font-bold uppercase tracking-[0.16em] text-ink-faint">
           Jadwal pengingat
         </h3>
@@ -109,7 +118,7 @@
             {@const reached = daysLeft <= stage.days}
             <li class="relative flex flex-1 flex-col items-center gap-1">
               {#if index < STAGES.length - 1}
-                <span class="absolute left-1/2 top-[0.3rem] h-px w-full bg-line-strong" aria-hidden="true"></span>
+                <span class="absolute left-[calc(50%+1.4rem)] top-[0.3rem] h-px w-[calc(100%-2.8rem)] bg-line-strong" aria-hidden="true"></span>
               {/if}
               <span
                 class="relative h-2.5 w-2.5 rounded-full border-2 {stage.days === 0 ? 'border-rust' : 'border-amber'} {reached
@@ -126,5 +135,5 @@
         </ol>
       </div>
     {/if}
-  </div>
+  </article>
 </section>
