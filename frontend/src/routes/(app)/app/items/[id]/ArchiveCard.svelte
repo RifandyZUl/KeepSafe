@@ -3,7 +3,7 @@
   import { formatDateOnly, formatDaysRemaining, formatPrice } from '#lib/format';
   import { WARRANTY_STATUS, type Tone } from '#lib/labels';
   import type { DocumentView, ItemView, WarrantyView } from '#lib/types';
-  import { mainWarranty } from './archive-card';
+  import { mainWarranty } from '#lib/warranty';
 
   interface Props {
     item: ItemView;

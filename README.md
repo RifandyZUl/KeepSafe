@@ -99,6 +99,7 @@ di [docs/architecture.md](docs/architecture.md), dan alasan setiap keputusan ada
 ```
 backend/    API dan worker Rust: apps/ (api, worker), crates/ (domain, application, infra)
 frontend/   SvelteKit, komponen, dan tes E2E
+mobile/     aplikasi ponsel Expo, lihat docs/mobile.md
 infra/      Caddy dan contoh Compose untuk produksi
 docs/       arsitektur, OpenAPI, model ancaman, runbook
 scripts/    smoke test, uji gangguan, uji beban, latihan restore

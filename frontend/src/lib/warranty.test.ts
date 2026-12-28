@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { WarrantyView } from '#lib/types';
-import { mainWarranty } from './archive-card';
+import { mainWarranty } from './warranty';
 
 const pick = (...days: (number | null)[]) =>
   mainWarranty(days.map((days_remaining) => ({ days_remaining }) as WarrantyView))?.days_remaining;

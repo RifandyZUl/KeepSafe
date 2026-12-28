@@ -7,6 +7,7 @@ import {
   formatDaysRemaining,
   formatOffset,
   formatPrice,
+  localDateOnly,
   shortId
 } from './format';
 
@@ -88,5 +89,12 @@ describe('helpers', () => {
 
   it('shortens identifiers', () => {
     expect(shortId('12345678-aaaa-bbbb-cccc-1234567890ab')).toBe('12345678');
+  });
+});
+
+describe('localDateOnly', () => {
+  it('keeps the calendar date of the device, also right after midnight', () => {
+    expect(localDateOnly(new Date(2026, 0, 5, 0, 5))).toBe('2026-01-05');
+    expect(localDateOnly(new Date(2026, 11, 31, 23, 55))).toBe('2026-12-31');
   });
 });
