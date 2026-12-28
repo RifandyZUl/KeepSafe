@@ -1,6 +1,6 @@
 // Smoke test end-to-end untuk stack lokal.
 //
-// Prasyarat (lihat README "Menjalankan secara lokal"):
+// Prasyarat (lihat docs/development.md):
 //   - API di :8080 dengan MAIL_DRIVER=file, SCANNER_MODE=builtin, STORAGE_DRIVER=local
 //   - worker berjalan (memproses outbox: email verifikasi, pemindaian, pengingat)
 //   - frontend di :4173 (`npm run preview`), yang mem-proxy /api/v1 ke API

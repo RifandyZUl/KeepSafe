@@ -1,6 +1,6 @@
 # Gerbang rilis
 
-Status per 22 Desember 2026. Dokumen ini membedakan **sudah terbukti**,
+Status per 28 Desember 2026. Dokumen ini membedakan **sudah terbukti**,
 **belum terbukti**, dan **belum ada**. Jangan menaikkan status tanpa bukti yang
 dapat diperiksa.
 
@@ -15,12 +15,12 @@ dapat diperiksa.
 | Rate limiter bersama | Adapter PostgreSQL diuji dua instance API, konkurensi 40 panggilan, dan beban lokal (`scripts/load.mjs`) | Ya untuk lokal; belum diukur di staging |
 | Adapter S3 | Diuji terhadap MinIO lokal (roundtrip, prefix, akses anonim ditolak) | Ya untuk kompatibilitas S3; **bukan** bukti penyedia cloud/IAM produksi |
 | Adapter Resend | Diuji terhadap server HTTP tiruan lokal | Ya untuk kontrak API; **bukan** bukti pengiriman nyata |
-| Kontrak OpenAPI | Skrip lokal lulus (40 operasi / 28 path cocok dengan router Axum) | Ya untuk path+metode; belum memvalidasi skema; job CI hijau di GitHub Actions untuk commit `20384cd` (22 Des 2026); versi yang diubah setelahnya belum dieksekusi |
+| Kontrak OpenAPI | Skrip lokal lulus (40 operasi / 28 path cocok dengan router Axum) | Ya untuk path+metode; belum memvalidasi skema; job CI hijau di GitHub Actions untuk commit `ad0b520` (28 Des 2026) |
 | E2E Playwright | 36/36 lulus lokal (12 skenario di Edge, Firefox, WebKit), termasuk alur terautentikasi dan axe | Ya untuk stack Compose lokal |
 | Latihan restore | Lokal lulus 22 Des (16 tabel/182 baris + 4 objek SHA-256 identik, 14,8 dtk) | Hanya langkah dasar di satu host; RPO/RTO penyedia belum terbukti |
 | Kerangka produksi (`compose.prod.yaml`) | Gladi lokal lulus: HTTPS, `APP_ENV=production`, S3 (versitygw), Resend tiruan, ClamAV; smoke 96/96 | Hanya konfigurasinya; **bukan** penyedia nyata |
 | Layanan produksi nyata (S3 terkelola, ClamAV terkelola, Resend) | Belum diuji | Tidak |
-| CI di GitHub Actions | Workflow diperluas (secret scan, audit, contract, Trivy, SBOM, nightly, CodeQL, SHA pin); hijau di GitHub Actions untuk commit `20384cd` (22 Des 2026); versi yang diubah setelahnya belum dieksekusi | Sebagian |
+| CI di GitHub Actions | Workflow diperluas (secret scan, audit, contract, Trivy, SBOM, nightly, CodeQL, SHA pin); hijau di GitHub Actions untuk commit `ad0b520` (28 Des 2026) | Sebagian |
 | Operasi (backup/restore penyedia, alert, on-call) | Backup/PITR/alert/on-call belum; latihan restore lokal sudah | Tidak |
 | Kepatuhan hukum & kebijakan final | Belum | Tidak |
 | Review keamanan independen | Belum | Tidak |
@@ -81,7 +81,7 @@ dapat diperiksa.
 
 | Gerbang | Status | Catatan |
 |---|---|---|
-| Dockerfile non-root + multi-stage | 🟡 | Tiga image ter-build lokal (api/worker di-build ulang 22 Des 2026 setelah perbaikan `prune_stale`). Workflow CI membangun ketiganya, menjalankan Trivy (CRITICAL/HIGH gagal), dan mengunggah SBOM CycloneDX; hijau di GitHub Actions untuk commit `20384cd` (22 Des 2026); versi yang diubah setelahnya belum dieksekusi |
+| Dockerfile non-root + multi-stage | 🟡 | Tiga image ter-build lokal (api/worker di-build ulang 22 Des 2026 setelah perbaikan `prune_stale`). Workflow CI membangun ketiganya, menjalankan Trivy (CRITICAL/HIGH gagal), dan mengunggah SBOM CycloneDX; hijau di GitHub Actions untuk commit `ad0b520` (28 Des 2026) |
 | Compose lokal | ✅ lokal | `docker compose up --build` + smoke 96/96 (21 Des 2026); rate limiter default `postgres` |
 | Compose produksi (`compose.prod.yaml`) | 🟡 | `scripts/prod-rehearsal.sh` lulus 22 Des 2026: smoke 96/96 lewat HTTPS dengan pengganti lokal untuk layanan terkelola. Belum terhadap layanan nyata |
 | PostgreSQL terkelola + backup/PITR | ⬜ | Belum diprovision |
@@ -101,19 +101,19 @@ dapat diperiksa.
 
 | Gerbang | Status | Catatan |
 |---|---|---|
-| fmt + clippy `-D warnings` | 🟡 | Ada di workflow; dijalankan lokal dan lulus. Workflow hijau di GitHub Actions untuk commit `20384cd` (22 Des 2026); versi yang diubah setelahnya belum dieksekusi |
+| fmt + clippy `-D warnings` | 🟡 | Ada di workflow; dijalankan lokal dan lulus. Workflow hijau di GitHub Actions untuk commit `ad0b520` (28 Des 2026) |
 | Unit + integrasi Rust dengan PostgreSQL | 🟡 | Ada di workflow; lokal 58 lulus (termasuk bucket bersama, konkurensi rate limiter, scanner mati fail-closed, retensi, S3 MinIO opsional) |
 | `npm ci` + check + test + build | 🟡 | Ada di workflow; dijalankan lokal dan lulus (check 0/0, 19 unit test, build) |
 | Validasi compose | 🟡 | Ada di workflow; valid lokal |
-| Secret scanning | 🟡 | `gitleaks/gitleaks-action` di workflow (butuh `GITLEAKS_LICENSE` untuk organisasi); hijau di GitHub Actions untuk commit `20384cd` (22 Des 2026); versi yang diubah setelahnya belum dieksekusi. `gitleaks dir` lokal pada salinan sumber (148 berkas, tanpa artefak build/test-results, 22 Des 2026) → 0 temuan |
-| SAST/DAST | 🟡 | `.github/workflows/codeql.yml` (javascript-typescript, `security-extended`, action dipin ke commit SHA) hijau di GitHub Actions untuk commit `20384cd` (22 Des 2026); versi yang diubah setelahnya belum dieksekusi. Rust belum. ZAP baseline (pasif) sudah ditulis di `nightly.yml` tetapi belum pernah dijalankan |
-| Audit dependensi | 🟡 | `rustsec/audit-check` + `npm audit` penuh (memblokir) di workflow; lokal `npm audit` 0 temuan. Versi workflow ini belum dieksekusi |
+| Secret scanning | 🟡 | `gitleaks/gitleaks-action` di workflow (butuh `GITLEAKS_LICENSE` untuk organisasi); hijau di GitHub Actions untuk commit `ad0b520` (28 Des 2026). `gitleaks dir` lokal pada salinan sumber (148 berkas, tanpa artefak build/test-results, 22 Des 2026) → 0 temuan |
+| SAST/DAST | 🟡 | `.github/workflows/codeql.yml` (javascript-typescript, `security-extended`, action dipin ke commit SHA) hijau di GitHub Actions untuk commit `ad0b520` (28 Des 2026). Rust belum. ZAP baseline (pasif) berjalan di `nightly.yml`, hijau untuk commit `1e51587` (27 Des 2026) |
+| Audit dependensi | 🟡 | `rustsec/audit-check` + `npm audit` penuh (memblokir) di workflow; lokal `npm audit` 0 temuan. Hijau di GitHub Actions untuk commit `ad0b520` (28 Des 2026) |
 | SBOM/provenance/signing | 🟡 | SBOM CycloneDX per image di `ci.yml`; `release.yml` (tag `v*`) menambah provenance SLSA, SBOM, dan tanda tangan cosign keyless. `release.yml` belum pernah dieksekusi |
-| Scan image container | 🟡 | Trivy CRITICAL/HIGH (ignore-unfixed) per image di workflow; hijau di GitHub Actions untuk commit `20384cd` (22 Des 2026); versi yang diubah setelahnya belum dieksekusi |
+| Scan image container | 🟡 | Trivy CRITICAL/HIGH (ignore-unfixed) per image di workflow; hijau di GitHub Actions untuk commit `ad0b520` (28 Des 2026) |
 | Pin action ke commit SHA | ✅ | Semua action di `ci.yml`, `nightly.yml`, dan `codeql.yml` dipin ke commit SHA dengan komentar asal |
-| E2E Playwright | ✅ lokal | 12 skenario × Edge, Firefox, WebKit = 36/36 lulus terhadap stack Compose (23 Des 2026), termasuk daftar → garansi → unggah → ekspor → hapus akun dan audit axe. Versi baru ini belum dieksekusi di nightly |
-| Contract test OpenAPI | 🟡 | `scripts/check-openapi.mjs` lulus lokal: 40 operasi / 28 path cocok dengan router Axum; job `contract` di `ci.yml` hijau di GitHub Actions untuk commit `20384cd` (22 Des 2026); versi yang diubah setelahnya belum dieksekusi; skema payload belum divalidasi |
-| Nightly (smoke Compose + restore drill + E2E) | 🟡 | `.github/workflows/nightly.yml` (cron harian + manual) ada, YAML valid; jalur manualnya lulus lokal; hijau di GitHub Actions untuk commit `20384cd` (22 Des 2026); versi yang diubah setelahnya belum dieksekusi (tiga peramban, uji gangguan, beban, gladi produksi) |
+| E2E Playwright | ✅ lokal | 12 skenario × Edge, Firefox, WebKit = 36/36 lulus terhadap stack Compose (23 Des 2026), termasuk daftar → garansi → unggah → ekspor → hapus akun dan audit axe. Hijau juga di nightly untuk commit `1e51587` (27 Des 2026) |
+| Contract test OpenAPI | 🟡 | `scripts/check-openapi.mjs` lulus lokal: 40 operasi / 28 path cocok dengan router Axum; job `contract` di `ci.yml` hijau di GitHub Actions untuk commit `ad0b520` (28 Des 2026); skema payload belum divalidasi |
+| Nightly (smoke Compose + restore drill + E2E) | 🟡 | `.github/workflows/nightly.yml` (cron harian + manual) ada, YAML valid; hijau di GitHub Actions untuk commit `1e51587` (27 Des 2026), termasuk tiga peramban, ZAP baseline, uji gangguan, beban, dan gladi produksi. Run 25 Des gagal di uji gangguan karena skrip membaca email sebelum terkirim; skripnya diperbaiki di `ad0b520` |
 | Migrasi dari snapshot versi sebelumnya | ✅ | Uji `upgrade_from_first_schema_keeps_existing_data_usable`: skema 0001 berisi data → migrasi → login dan baca data lama lewat API. Data sintetis kecil, bukan salinan produksi |
 
 ## 6. Definisi siap beta publik (usulan)
@@ -182,8 +182,6 @@ tertutup:
   tiruan lokal; penyedia nyata belum).
 - "ClamAV produksi sudah teruji" (baru daemon lokal di Compose).
 - "`compose.prod.yaml` siap dipakai" (baru gladi dengan pengganti lokal).
-- "CI hijau untuk kode saat ini" (run hijau berasal dari commit `20384cd`, sebelum
-  upgrade SvelteKit 3 dan perluasan nightly).
 - "Backup produksi/RPO/RTO sudah terbukti" (latihan restore lokal tidak menguji
   backup penyedia, PITR, off-site, atau pemulihan lintas host).
 

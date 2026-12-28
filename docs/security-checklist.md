@@ -34,7 +34,7 @@ Legenda status:
 | V12 Secure Communication | 🟡 | Produksi wajib HTTPS + HSTS; TLS diakhiri Caddy. Konfigurasi TLS produksi belum diuji. |
 | V13 Configuration | ✅ | `APP_ENV=production` fail-closed, rahasia dari env, image non-root, tanpa debug di produksi. |
 | V14 Data Protection | 🟡 | Minimisasi, soft delete + purge, ekspor TTL, retensi terdokumentasi; enkripsi at-rest bergantung penyedia. |
-| V15 Secure Coding & Architecture | 🟡 | Batas modul, error terpusat, clippy `-D warnings`, review; workflow CodeQL (JS/TS) hijau di GitHub Actions untuk commit `20384cd` (22 Des 2026); versi yang diubah setelahnya belum dieksekusi; ZAP baseline (pasif) sudah ditulis di `nightly.yml` tetapi belum pernah dijalankan. |
+| V15 Secure Coding & Architecture | 🟡 | Batas modul, error terpusat, clippy `-D warnings`, review; workflow CodeQL (JS/TS) hijau di GitHub Actions untuk commit `ad0b520` (28 Des 2026); ZAP baseline (pasif) berjalan di `nightly.yml`, hijau untuk commit `1e51587` (27 Des 2026). |
 | V16 Logging & Error Handling | ✅ | Log JSON tanpa PII, `request_id`, audit events, pesan galat generik. Alert belum. |
 | V17 WebRTC | — | Tidak ada WebRTC. |
 
@@ -172,7 +172,7 @@ Legenda status:
   (smoke 96/96), belum terhadap layanan nyata.
   Workflow CI membangun image, menjalankan Trivy (CRITICAL/HIGH gagal), dan
   menghasilkan SBOM CycloneDX; workflow hijau di
-  GitHub Actions untuk commit `20384cd`; versi setelahnya belum dieksekusi.
+  GitHub Actions untuk commit `ad0b520` (28 Des 2026).
 - 🟡 Latihan restore lokal lulus untuk `pg_dump` + salin volume di satu host.
   Belum ada IaC, manajemen rahasia, backup otomatis + PITR, backup off-site,
   atau pengukuran RPO/RTO terhadap backup penyedia.
@@ -182,7 +182,7 @@ Legenda status:
   Trivy + SBOM, workflow nightly (smoke Compose + restore drill + Playwright),
   dan CodeQL (javascript-typescript, security-extended) sudah ada di workflow
   dan action dipin ke commit SHA; hijau di GitHub Actions untuk commit
-  `20384cd` (22 Des 2026), versi setelahnya belum dieksekusi. `npm audit` penuh bersih (22 Des 2026). ZAP baseline (pasif) sudah ditulis di `nightly.yml` tetapi belum pernah dijalankan.
+  `ad0b520` (28 Des 2026). `npm audit` penuh bersih (22 Des 2026). ZAP baseline (pasif) berjalan di `nightly.yml`, hijau untuk commit `1e51587` (27 Des 2026).
 - 🟡 E2E Playwright: 36/36 lulus di Edge, Firefox, dan WebKit terhadap stack
   Compose lokal, termasuk alur terautentikasi dan axe (landing, header keamanan, 0 galat konsol/CSP, overflow mobile,
   halaman hukum, form auth, validasi daftar, galat login generik, redirect

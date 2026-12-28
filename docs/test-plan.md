@@ -22,7 +22,7 @@ pengembangan Windows pada 17–22 Desember 2026; lingkungan lain dapat berbeda.
 | Stack container | Build image + jalankan Postgres, ClamAV, API, worker, web, Caddy | `docker compose up --build` (lihat §6) |
 | Latihan restore | Dump PostgreSQL → restore ke DB sementara + salin volume storage → bandingkan jumlah baris & SHA-256 objek | `node scripts/restore-drill.mjs` (lihat §6) |
 | Konfigurasi deploy | Validasi sintaks compose | `docker compose config` |
-| Workflow CI | Validasi YAML + perintah lokalnya | `.github/workflows/{ci,nightly,codeql}.yml` (versi commit `20384cd` hijau di GitHub; versi baru belum dieksekusi) |
+| Workflow CI | Validasi YAML + perintah lokalnya | `.github/workflows/{ci,nightly,codeql}.yml` (CI dan CodeQL hijau untuk `ad0b520`, nightly hijau untuk `1e51587`) |
 
 ## 2. Lingkungan yang dipakai
 
@@ -243,9 +243,8 @@ temuan critical/high yang belum dimitigasi.
 
 | Kesenjangan | Dampak | Rencana |
 |---|---|---|
-| Workflow versi baru belum dieksekusi di GitHub Actions | Gitleaks, cargo/npm audit, build image, Trivy, SBOM, kontrak OpenAPI, dan SHA pin hijau untuk commit `20384cd` (22 Des 2026); perubahan setelahnya (nightly tiga peramban, gangguan, beban, gladi; `release.yml`) baru YAML valid + perintah lokalnya | Push ke repositori GitHub dan pastikan semua job hijau; siapkan `GITLEAKS_LICENSE` bila organisasi |
-| Nightly (smoke Compose + restore drill + E2E) belum pernah berjalan di GitHub | Workflow `nightly.yml` sudah ditulis dan valid YAML; jalur manualnya lulus lokal | Aktifkan workflow di repo GitHub; sediakan Chromium untuk job E2E |
-| SAST/DAST | `.github/workflows/codeql.yml` (javascript-typescript, `security-extended`, SHA dipin) hijau untuk commit `20384cd`; backend Rust tidak dianalisis CodeQL; ZAP baseline (pasif) sudah ditulis di `nightly.yml` tetapi belum pernah dijalankan | Jalankan CodeQL di GitHub, evaluasi dukungan Rust, DAST terhadap staging |
+| `release.yml` belum pernah dieksekusi | Provenance SLSA dan tanda tangan cosign belum terbukti | Buat tag `v*` saat rilis pertama |
+| SAST/DAST | `.github/workflows/codeql.yml` (javascript-typescript, `security-extended`, SHA dipin) hijau untuk commit `ad0b520` (28 Des 2026); backend Rust tidak dianalisis CodeQL; ZAP baseline (pasif) berjalan di `nightly.yml`, hijau untuk commit `1e51587` (27 Des 2026) | Evaluasi dukungan Rust, DAST terhadap staging |
 | Beban baru diukur di satu mesin lokal | Angkanya membandingkan fase, bukan kapasitas produksi; SLO belum ditetapkan | Ulangi `scripts/load.mjs` di staging, tetapkan SLO |
 | Belum ada uji layanan terkelola nyata (S3 cloud, Resend API, ClamAV terkelola) | Integrasi produksi belum terbukti | Staging dengan layanan nyata; adapter S3 sudah lulus uji MinIO lokal dan Resend lulus uji server tiruan lokal |
 | Latihan restore lokal lulus, tetapi backup produksi belum | Latihan 22 Des memakai `pg_dump` + salin volume lokal di container yang sama; tidak membuktikan backup penyedia, PITR, off-site, enkripsi, atau RPO ≤24 jam/RTO ≤8 jam | Siapkan backup terkelola + PITR, latih restore ke lingkungan terpisah, ukur RPO/RTO, ulangi per kuartal |
