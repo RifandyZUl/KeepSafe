@@ -1,12 +1,14 @@
 import Feather from '@expo/vector-icons/Feather';
 import { Tabs } from 'expo-router';
+import { Image, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import type { FeatherName } from '@/components/ui';
+import { Txt, type FeatherName } from '@/components/ui';
 import { DISPLAY_FONT, useTheme } from '@/lib/theme';
 
 const TABS: { name: string; title: string; icon: FeatherName }[] = [
   { name: 'index', title: 'Dasbor', icon: 'archive' },
   { name: 'items', title: 'Barang', icon: 'box' },
+  { name: 'documents', title: 'Dokumen', icon: 'file-text' },
   { name: 'reminders', title: 'Pengingat', icon: 'bell' },
   { name: 'account', title: 'Akun', icon: 'user' }
 ];
@@ -32,9 +34,22 @@ export default function TabsLayout() {
         <Tabs.Screen
           key={name}
           name={name}
-          options={{ title, tabBarIcon: ({ focused, size }) => <Feather name={icon} color={focused ? t.brand : t.inkFaint} size={size} /> }}
+          options={{
+            title,
+            headerTitle: name === 'index' ? Brand : title,
+            tabBarIcon: ({ focused, size }) => <Feather name={icon} color={focused ? t.brand : t.inkFaint} size={size} />
+          }}
         />
       ))}
     </Tabs>
+  );
+}
+
+function Brand() {
+  return (
+    <View accessible accessibilityRole="header" accessibilityLabel="KeepSafe" style={{ flexDirection: 'row', alignItems: 'center' }}>
+      <Image source={require('../../../../assets/icon-foreground.png')} style={{ width: 52, height: 52, marginLeft: -12 }} />
+      <Txt variant="heading" color="#ffffff">KeepSafe</Txt>
+    </View>
   );
 }

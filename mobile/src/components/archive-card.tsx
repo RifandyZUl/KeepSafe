@@ -1,8 +1,9 @@
 import { StyleSheet, View } from 'react-native';
-import { formatDateOnly, formatDaysRemaining, formatPrice } from '#lib/format';
+import { formatDateOnly, formatDaysRemaining } from '#lib/format';
 import { WARRANTY_STATUS } from '#lib/labels';
 import type { DocumentView, ItemView, WarrantyView } from '#lib/types';
 import { mainWarranty } from '#lib/warranty';
+import { shortPrice } from '@/lib/price';
 import { toneColors, useTheme } from '@/lib/theme';
 import { Txt } from './ui';
 
@@ -25,7 +26,7 @@ export function ArchiveCard({
   const rows: [string, string][] = [
     ['Dibeli', item.purchased_on ? formatDateOnly(item.purchased_on) : 'Belum dicatat'],
     ['Toko', item.merchant || 'Belum dicatat'],
-    ['Harga', item.price ? formatPrice(item.price, item.currency) : 'Belum dicatat'],
+    ['Harga', item.price ? shortPrice(item.price, item.currency) : 'Belum dicatat'],
     [
       'Garansi s.d.',
       !warranty

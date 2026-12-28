@@ -2,6 +2,8 @@
   "extends": "expo/tsconfig.base",
   "compilerOptions": {
     "strict": true,
+    // Sesuai kemampuan Hermes, agar fungsi yang lebih baru (mis. toSorted) gagal di sini, bukan di ponsel.
+    "lib": ["DOM", "DOM.Iterable", "ES2022"],
     "paths": { "@/*": ["./src/*"], "#lib/*": ["../frontend/src/lib/*"] }
   },
   "include": ["**/*.ts", "**/*.tsx", ".expo/types/**/*.ts", "expo-env.d.ts"]

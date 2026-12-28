@@ -1,14 +1,13 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect } from 'react';
-import { Image, View } from 'react-native';
+import { View } from 'react-native';
 import { formatDateOnly, formatDaysRemaining } from '#lib/format';
-import { documentStatusInfo, WARRANTY_STATUS } from '#lib/labels';
+import { WARRANTY_STATUS } from '#lib/labels';
 import type { DocumentView, ItemView, Page, WarrantyView } from '#lib/types';
 import { ArchiveCard } from '@/components/archive-card';
+import { DocumentCard } from '@/components/document-card';
 import { ReceiptUpload } from '@/components/receipt-upload';
 import { Badge, Button, Card, Notice, Pending, Screen, Txt } from '@/components/ui';
-import { SERVER_URL } from '@/lib/api';
-import { useToken } from '@/lib/session';
 import { useTheme } from '@/lib/theme';
 import { useApi } from '@/lib/use-api';
 
@@ -21,7 +20,6 @@ export default function ItemDetail() {
   const all = [item, warranties, documents];
   const error = all.find((part) => part.error)?.error ?? '';
   const refreshing = all.some((part) => part.refreshing);
-  const token = useToken();
   const scanning = documents.data?.items.some((doc) => doc.status === 'scanning');
   const { reload } = documents;
 
@@ -67,24 +65,7 @@ export default function ItemDetail() {
             <Txt variant="heading">Dokumen</Txt>
             {documents.data.items.length === 0 && <Txt color={t.inkSoft}>Belum ada dokumen.</Txt>}
             {documents.data.items.map((doc) => (
-              <Card key={doc.id} style={{ gap: 6 }}>
-                <Txt variant="strong">{doc.title}</Txt>
-                <Badge info={documentStatusInfo(doc.status)} />
-                {doc.original_filename && (
-                  <Txt variant="small" color={t.inkSoft}>{doc.original_filename}</Txt>
-                )}
-                {doc.status === 'available' && doc.content_type?.startsWith('image/') && (
-                  <Image
-                    accessibilityLabel={`Foto ${doc.title}`}
-                    source={{
-                      uri: `${SERVER_URL}/api/v1/documents/${doc.id}/content`,
-                      headers: { Authorization: `Bearer ${token}` }
-                    }}
-                    resizeMode="contain"
-                    style={{ height: 420, borderRadius: 8, backgroundColor: t.muted }}
-                  />
-                )}
-              </Card>
+              <DocumentCard key={doc.id} doc={doc} inItem />
             ))}
             <ReceiptUpload item={item.data} onUploaded={reload} />
           </View>

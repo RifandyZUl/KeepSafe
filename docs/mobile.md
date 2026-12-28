@@ -2,8 +2,8 @@
 
 Aplikasi Expo di [mobile/](../mobile/) memakai API yang sama dengan web. Yang sudah ada:
 masuk, dasbor, daftar dan detail barang dengan kartu arsip, tambah barang dan garansi, foto nota
-dari kamera atau galeri, dan pengingat. Mengubah atau menghapus data, membuka PDF, dan membuat
-akun dilakukan di web. Notifikasi ponsel belum ada.
+dari kamera atau galeri, daftar dokumen, dan pengingat. PDF dibuka lewat menu berbagi ponsel.
+Mengubah atau menghapus data dan membuat akun dilakukan di web. Notifikasi ponsel belum ada.
 
 ## Mencoba di ponsel
 

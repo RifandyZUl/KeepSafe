@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Image, KeyboardAvoidingView, ScrollView, StyleSheet, View } from 'react-native';
+import { Image, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Field, Notice, Txt } from '@/components/ui';
 import { DEMO_LOGIN, SERVER_URL } from '@/lib/api';
@@ -11,6 +11,7 @@ export default function SignIn() {
   const { signIn, expired } = useSession();
   const [email, setEmail] = useState(DEMO_LOGIN?.email ?? '');
   const [password, setPassword] = useState(DEMO_LOGIN?.password ?? '');
+  const [visible, setVisible] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -59,11 +60,16 @@ export default function SignIn() {
             label="Kata sandi"
             value={password}
             onChangeText={setPassword}
-            secureTextEntry
+            secureTextEntry={!visible}
             autoCapitalize="none"
             autoComplete="current-password"
             onSubmitEditing={submit}
           />
+          <Pressable accessibilityRole="button" onPress={() => setVisible(!visible)} hitSlop={12} style={{ alignSelf: 'flex-start' }}>
+            <Txt variant="small" color={t.accent} style={{ fontWeight: '600' }}>
+              {visible ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
+            </Txt>
+          </Pressable>
           <Button label={busy ? 'Menghubungi server…' : 'Masuk'} busy={busy} onPress={submit} />
           <Txt variant="small" color={t.inkFaint} style={{ textAlign: 'center' }}>
             Server: {SERVER_URL.replace(/^https?:\/\//, '')}

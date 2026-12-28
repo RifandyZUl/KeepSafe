@@ -4,5 +4,6 @@ import type { WarrantyView } from '#lib/types';
 export function mainWarranty(warranties: WarrantyView[]): WarrantyView | undefined {
   const rank = ({ days_remaining: days }: WarrantyView) =>
     days === null ? Infinity : days >= 0 ? days : 1e9 - days;
-  return warranties.toSorted((a, b) => (rank(a) < rank(b) ? -1 : rank(a) > rank(b) ? 1 : 0))[0];
+  // Bukan `toSorted`: mesin JavaScript di aplikasi mobile (Hermes) belum punya.
+  return [...warranties].sort((a, b) => (rank(a) < rank(b) ? -1 : rank(a) > rank(b) ? 1 : 0))[0];
 }

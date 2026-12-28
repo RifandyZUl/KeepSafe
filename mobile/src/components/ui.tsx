@@ -1,11 +1,12 @@
 import Feather from '@expo/vector-icons/Feather';
+import { Link, type Href } from 'expo-router';
 import type { ComponentProps, ReactNode } from 'react';
 import {
   ActivityIndicator, KeyboardAvoidingView, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View,
   type TextInputProps, type TextProps, type ViewProps
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import type { StatusInfo } from '#lib/labels';
+import type { StatusInfo, Tone } from '#lib/labels';
 import { DISPLAY_FONT, toneColors, useTheme } from '@/lib/theme';
 
 export type FeatherName = ComponentProps<typeof Feather>['name'];
@@ -36,6 +37,47 @@ export function Txt({
 export function Card({ style, ...props }: ViewProps) {
   const t = useTheme();
   return <View style={[styles.card, { backgroundColor: t.card, borderColor: t.line }, style]} {...props} />;
+}
+
+/** Kotak kecil berwarna di awal baris: ikon, atau angka lewat `children`. */
+export function Tile({
+  icon, tone = 'brand', children
+}: { icon?: FeatherName; tone?: Tone; children?: ReactNode }) {
+  const c = toneColors(useTheme(), tone);
+  return (
+    <View style={[styles.tile, { backgroundColor: c.soft }]}>
+      {icon ? <Feather name={icon} size={20} color={c.text} /> : children}
+    </View>
+  );
+}
+
+/** Kartu yang membuka halaman lain, dengan panah di ujungnya. */
+export function LinkCard({ href, tile, children }: { href: Href; tile: ReactNode; children: ReactNode }) {
+  const t = useTheme();
+  return (
+    <Link href={href} asChild>
+      <Pressable accessibilityRole="link">
+        {({ pressed }) => (
+          <Card style={[styles.row, pressed && { backgroundColor: t.muted }]}>
+            {tile}
+            <View style={{ flex: 1, gap: 3 }}>{children}</View>
+            <Feather name="chevron-right" size={20} color={t.inkFaint} />
+          </Card>
+        )}
+      </Pressable>
+    </Link>
+  );
+}
+
+export function Empty({ icon, title, children }: { icon: FeatherName; title: string; children: ReactNode }) {
+  const t = useTheme();
+  return (
+    <Card style={{ alignItems: 'center', gap: 10, paddingVertical: 32, borderStyle: 'dashed' }}>
+      <Tile icon={icon} tone="muted" />
+      <Txt variant="heading" style={{ textAlign: 'center' }}>{title}</Txt>
+      <Txt color={t.inkSoft} style={{ textAlign: 'center' }}>{children}</Txt>
+    </Card>
+  );
 }
 
 export function Badge({ info }: { info: StatusInfo }) {
@@ -152,12 +194,14 @@ export function Screen({
 
 const styles = StyleSheet.create({
   screen: { padding: 18, paddingBottom: 40, gap: 18 },
-  card: { borderWidth: 1, borderRadius: 14, padding: 16 },
+  card: { borderWidth: 1, borderRadius: 16, padding: 16 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  tile: { width: 46, height: 46, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   badge: { alignSelf: 'flex-start', borderWidth: 1, borderRadius: 99, paddingHorizontal: 10, paddingVertical: 2 },
   button: {
-    minHeight: 48, borderWidth: 1, borderRadius: 10, paddingHorizontal: 18,
+    minHeight: 48, borderWidth: 1, borderRadius: 12, paddingHorizontal: 18,
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8
   },
-  input: { minHeight: 48, borderWidth: 1, borderRadius: 10, paddingHorizontal: 14, fontSize: 16 },
+  input: { minHeight: 50, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, fontSize: 16 },
   notice: { borderWidth: 1, borderRadius: 10, padding: 12 }
 });
