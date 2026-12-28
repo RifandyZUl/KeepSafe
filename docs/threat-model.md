@@ -86,7 +86,7 @@ flowchart LR
 
 | Kategori | Skenario | Kontrol utama | Bukti yang ada | Sisa risiko |
 |---|---|---|---|---|
-| **Spoofing** | Credential stuffing, password spraying | Argon2id, rate limit per IP+email, pesan login seragam, verifikasi email sebelum masuk, blocklist offline + HIBP | Unit + integrasi; rate limit diuji, termasuk bucket bersama oleh dua instance API pada PostgreSQL; uji beban lokal | Belum ada MFA; HIBP *fail-open*; limiter memakai alamat IPv6 penuh, jadi pemilik satu blok /64 bisa berganti alamat |
+| **Spoofing** | Credential stuffing, password spraying | Argon2id, rate limit per IP (IPv6 per blok /64) + email, pesan login seragam, verifikasi email sebelum masuk, blocklist offline + HIBP | Unit + integrasi; rate limit diuji, termasuk bucket bersama oleh dua instance API pada PostgreSQL; uji beban lokal | Belum ada MFA; HIBP *fail-open*; pemilik blok IPv6 yang lebih besar (mis. /56 atau /48) masih punya banyak jatah IP |
 | Spoofing | Pra-registrasi: penyerang mendaftarkan email korban lebih dulu | Pendaftaran ulang mengganti kata sandi; verifikasi wajib memakai kata sandi pendaftaran terakhir | Integrasi `registering_someone_elses_email_first_never_yields_their_account` + serangan diulang | Penyerang bisa mendaftar lagi setelah korban sehingga verifikasi korban ditolak (gangguan, bukan pengambilalihan) |
 | Spoofing | Memalsukan `X-Forwarded-For` untuk menghindari limiter | Alamat diambil dari kanan sebanyak `TRUST_PROXY_HOPS`; Caddy mengganti header dari klien | Unit `forwarded_ip_*` | Bila `TRUST_PROXY_HOPS` lebih besar dari jumlah proxy, alamat dari klien dipercaya |
 | Spoofing | Session fixation/theft | Token 256-bit opaque, hanya hash di DB, `HttpOnly`, `SameSite=Lax`, `Secure`+`__Host-` di produksi, rotasi saat login, revoke | Smoke: cookie tidak terbaca `document.cookie`; revoke diuji | XSS di origin yang sama tetap dapat melakukan aksi atas nama pengguna (cookie tidak terbaca) |
@@ -163,7 +163,7 @@ dan serangannya diulang secara lokal kecuali disebutkan lain.
 | P0 | Belum ada review keamanan independen | Pentest/peer review kompeten; 0 critical/high |
 | P1 | Kapasitas limiter dan API baru diukur di satu mesin | Ulangi `scripts/load.mjs` di staging + pantau pool DB; pertimbangkan Redis bila bottleneck |
 | P1 | `TRUST_PROXY_HOPS` salah saat menambah CDN/load balancer | Uji di staging: `X-Forwarded-For` palsu tidak boleh mengubah jatah |
-| P1 | Limiter IPv6 memakai alamat penuh | Kelompokkan alamat IPv6 per /64 |
+| P2 | Penyerang dengan blok IPv6 besar punya banyak jatah IP | Batas per email tetap berlaku; tambahkan batas per /48 atau WAF bila disalahgunakan |
 | P1 | ClamAV/Resend belum diuji layanan nyata | Uji staging dengan daemon terkelola dan domain terverifikasi (Resend adapter sudah diuji terhadap server tiruan lokal) |
 | P1 | Backup/restore produksi belum terbukti | Latihan restore lokal 22 Des 2026 lulus (16 tabel/182 baris + 4 objek SHA-256 identik); lanjutkan dengan backup penyedia/PITR/off-site, skenario mismatch, dan ukur RPO/RTO |
 | P1 | Alert & metrik belum terpasang | Metrik, alert, on-call/eskalasi (atau nyatakan best-effort) |

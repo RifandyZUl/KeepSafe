@@ -1,4 +1,5 @@
 import { fail } from '@sveltejs/kit';
+import { newPasswordErrors } from '#lib/password';
 import { apiRequest, fieldErrors } from '#lib/server/api';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -21,13 +22,7 @@ export const actions: Actions = {
       });
     }
 
-    const localFields: Record<string, string> = {};
-    if (password.length < 15) {
-      localFields.new_password = 'Kata sandi minimal 15 karakter. Gunakan frasa yang mudah Anda ingat.';
-    }
-    if (password !== confirm) {
-      localFields.confirm_password = 'Konfirmasi kata sandi tidak sama.';
-    }
+    const localFields = newPasswordErrors('new_password', password, confirm);
     if (Object.keys(localFields).length > 0) {
       return fail(422, {
         done: false,

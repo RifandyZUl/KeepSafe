@@ -8,6 +8,7 @@
 //     PUBLIC_BASE_URL=http://localhost:8090 docker compose up -d --build
 //   COMPOSE_PROJECT_NAME=keepsafe-drill BASE_URL=http://localhost:8090 \
 //     node scripts/fault-drill.mjs
+import { randomUUID } from 'node:crypto';
 import {
   call, container, docker, documentStatus, newSession, psql, reserveDocument, until, uploadPdf,
 } from './stack.mjs';
@@ -35,7 +36,7 @@ try {
   const body = await denied.text();
   check('data tidak dilayani', denied.status >= 400, denied.status);
   check('galat tidak membocorkan detail SQL', !/sqlx|postgres|SELECT/i.test(body));
-  const login = await call('POST', '/auth/login', { json: { email: 'x@example.test', password: 'salah tetapi cukup panjang' } });
+  const login = await call('POST', '/auth/login', { json: { email: 'x@example.test', password: randomUUID() } });
   check('login gagal tertutup (429/5xx)', login.status === 429 || login.status >= 500, login.status);
 } finally {
   docker('start', container('postgres'));

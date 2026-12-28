@@ -7,6 +7,7 @@
 //
 //   COMPOSE_PROJECT_NAME=keepsafe-drill BASE_URL=http://localhost:8090 node scripts/load.mjs
 // Env: SECONDS_PER_PHASE (10), READERS (10), ATTACKERS (50)
+import { randomUUID } from 'node:crypto';
 import { call, newSession, psql, sleep } from './stack.mjs';
 
 const seconds = Number(process.env.SECONDS_PER_PHASE ?? 10);
@@ -16,7 +17,7 @@ const attackers = Number(process.env.ATTACKERS ?? 50);
 const cookie = await newSession('load');
 const read = () => call('GET', '/items', { cookie });
 const attack = () =>
-  call('POST', '/auth/login', { json: { email: 'flood@example.test', password: 'kata sandi salah yang panjang' } });
+  call('POST', '/auth/login', { json: { email: 'flood@example.test', password: randomUUID() } });
 
 async function drive(request, clients, end) {
   const times = [];

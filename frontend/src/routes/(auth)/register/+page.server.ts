@@ -1,4 +1,5 @@
 import { fail } from '@sveltejs/kit';
+import { newPasswordErrors } from '#lib/password';
 import { apiRequest, fieldErrors } from '#lib/server/api';
 import type { MessageResponse } from '#lib/types';
 import type { Actions } from './$types';
@@ -12,14 +13,8 @@ export const actions: Actions = {
     const timezone = String(form.get('timezone') ?? 'Asia/Jakarta');
     const values = { email, timezone };
 
-    const localFields: Record<string, string> = {};
+    const localFields = newPasswordErrors('password', password, confirm);
     if (!email) localFields.email = 'Email wajib diisi.';
-    if (password.length < 15) {
-      localFields.password = 'Kata sandi minimal 15 karakter. Gunakan frasa yang mudah Anda ingat.';
-    }
-    if (password !== confirm) {
-      localFields.confirm_password = 'Konfirmasi kata sandi tidak sama.';
-    }
     if (Object.keys(localFields).length > 0) {
       return fail(422, {
         ...values,

@@ -1,7 +1,7 @@
 //! HTTP extractors shared by handlers: authenticated session, JSON/query
 //! parsing with the public error envelope, and client IP resolution.
 
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 
 use axum::Json;
 use axum::extract::{ConnectInfo, FromRequest, FromRequestParts, Query, Request};
@@ -99,8 +99,8 @@ where
 ///
 /// The TCP peer address is always used unless `trust_proxy_hops` is greater
 /// than zero. In that case the address appended by the trusted reverse proxy is
-/// taken from `X-Forwarded-For`. Only the IP is retained; it is never logged
-/// together with account data.
+/// taken from `X-Forwarded-For`. IPv6 addresses are cut to their /64 network.
+/// Only the IP is retained; it is never logged together with account data.
 pub struct ClientIp(pub String);
 
 impl FromRequestParts<AppState> for ClientIp {
@@ -120,9 +120,18 @@ impl FromRequestParts<AppState> for ClientIp {
             peer
         };
         Ok(ClientIp(
-            ip.map(|value| value.to_string())
+            ip.map(|value| rate_limit_key(value).to_string())
                 .unwrap_or_else(|| "unknown".to_string()),
         ))
+    }
+}
+
+/// One IPv6 subscriber usually owns a whole /64 and can change address at will,
+/// so the network is the visitor. IPv4-mapped addresses stay individual IPv4 ones.
+fn rate_limit_key(ip: IpAddr) -> IpAddr {
+    match ip.to_canonical() {
+        IpAddr::V6(v6) => Ipv6Addr::from_bits(v6.to_bits() & (!0 << 64)).into(),
+        v4 => v4,
     }
 }
 
@@ -172,6 +181,16 @@ mod tests {
             forwarded_ip(&headers, 5),
             Some("203.0.113.9".parse().expect("ip"))
         );
+    }
+
+    #[test]
+    fn rate_limit_key_groups_ipv6_by_network_only() {
+        let key = |ip: &str| rate_limit_key(ip.parse().expect("ip")).to_string();
+        assert_eq!(key("2001:db8:1:2:aaaa::1"), "2001:db8:1:2::");
+        assert_eq!(key("2001:db8:1:2:bbbb::9"), key("2001:db8:1:2:aaaa::1"));
+        assert_ne!(key("2001:db8:1:3::1"), key("2001:db8:1:2::1"));
+        assert_eq!(key("203.0.113.9"), "203.0.113.9");
+        assert_eq!(key("::ffff:203.0.113.9"), "203.0.113.9");
     }
 
     #[test]

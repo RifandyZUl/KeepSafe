@@ -3,6 +3,7 @@
   import Icon from '#lib/components/Icon.svelte';
   import { api, failureMessage, type ApiFailure } from '#lib/api';
   import { formatDateTime } from '#lib/format';
+  import { newPasswordErrors } from '#lib/password';
   import type { PageData } from './$types';
 
   let { data }: { data: PageData } = $props();
@@ -13,6 +14,7 @@
   let busy = $state<string | null>(null);
 
   // --------------------------------------------------------- change password
+  const CURRENT_MISSING = 'Masukkan kata sandi saat ini.';
   let currentPassword = $state('');
   let newPassword = $state('');
   let confirmPassword = $state('');
@@ -32,14 +34,8 @@
     pwFailure = null;
     pwLocal = {};
 
-    const local: Record<string, string> = {};
-    if (!currentPassword) local.current_password = 'Masukkan kata sandi saat ini.';
-    if (newPassword.length < 15) {
-      local.new_password = 'Kata sandi baru minimal 15 karakter. Gunakan frasa yang mudah Anda ingat.';
-    }
-    if (newPassword !== confirmPassword) {
-      local.confirm_password = 'Konfirmasi kata sandi baru tidak sama.';
-    }
+    const local = newPasswordErrors('new_password', newPassword, confirmPassword);
+    if (!currentPassword) local.current_password = CURRENT_MISSING;
     if (Object.keys(local).length > 0) {
       pwLocal = local;
       return;

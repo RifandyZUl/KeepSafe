@@ -126,7 +126,7 @@ Dijalankan untuk setiap permintaan di bawah `/api/v1`:
   selubung galat yang sama.
 - `ClientIp` menghormati `TRUST_PROXY_HOPS`: hanya bila jumlah hop > 0 alamat
   diambil dari `X-Forwarded-For` dari kanan sebanyak hop, selain itu memakai
-  alamat peer TCP. Server web meneruskan header itu apa adanya, sehingga formulir
+  alamat peer TCP. Alamat IPv6 dihitung per blok /64. Server web meneruskan header itu apa adanya, sehingga formulir
   yang diproses SvelteKit tetap dibatasi per pengunjung.
 
 ### 4.6 Penanganan galat

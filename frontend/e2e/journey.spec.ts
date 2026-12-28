@@ -1,8 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { expectAccessible, trackErrors, verificationLink } from './helpers';
 
-const PASSWORD = 'frasa sandi e2e yang panjang sekali 2026';
+const PASSWORD = randomUUID();
 const PDF = Buffer.from(
   '%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n% padding padding padding\n' +
     'trailer\n<< /Root 1 0 R >>\nstartxref\n0\n%%EOF\n',

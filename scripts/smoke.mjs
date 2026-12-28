@@ -10,6 +10,7 @@
 //   BASE_URL=http://localhost:4173 MAIL_DIR=./var/mail node scripts/smoke.mjs
 //
 // Skrip ini membuat akun uji baru setiap kali dijalankan dan tidak menghapusnya.
+import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -80,7 +81,8 @@ async function call(method, path, { cookie, json, headers = {}, raw } = {}) {
 }
 
 const email = `smoke-${Date.now()}@example.com`;
-const password = 'frasa sandi uji yang panjang sekali 2026';
+const password = randomUUID();
+const changedPassword = randomUUID();
 const pdf = Buffer.concat([
   Buffer.from('%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n% padding padding padding\n'),
   Buffer.from('trailer\n<< /Root 1 0 R >>\nstartxref\n0\n%%EOF\n')
@@ -361,7 +363,7 @@ let docId = null;
 
 // ------------------------------------------------------------------ export ZIP
 {
-  const bad = await call('POST', '/api/v1/privacy/export', { cookie, json: { password: 'salah sekali' } });
+  const bad = await call('POST', '/api/v1/privacy/export', { cookie, json: { password: randomUUID() } });
   check('export rejects wrong password (401/403/422)', [400, 401, 403, 422].includes(bad.status), String(bad.status));
 
   const res = await call('POST', '/api/v1/privacy/export', { cookie, json: { password } });
@@ -423,11 +425,11 @@ let docId = null;
   const sessionItems = Array.isArray(sessions?.items) ? sessions.items : [];
   check('one active session listed before change?', sessionItems.length >= 1, String(sessionItems.length));
 
-  const wrong = await call('POST', '/api/v1/auth/password/change', { cookie, json: { current_password: 'salah', new_password: 'kata sandi baru yang panjang sekali 99' } });
+  const wrong = await call('POST', '/api/v1/auth/password/change', { cookie, json: { current_password: randomUUID(), new_password: changedPassword } });
   check('password change with wrong current password rejected', [400, 401, 403, 422].includes(wrong.status), String(wrong.status));
-  const ok = await call('POST', '/api/v1/auth/password/change', { cookie, json: { current_password: password, new_password: 'kata sandi baru yang panjang sekali 99' } });
+  const ok = await call('POST', '/api/v1/auth/password/change', { cookie, json: { current_password: password, new_password: changedPassword } });
   check('password change 204', ok.status === 204, String(ok.status));
-  const relog = await form('/login', { email, password: 'kata sandi baru yang panjang sekali 99', next: '/app/settings/security' });
+  const relog = await form('/login', { email, password: changedPassword, next: '/app/settings/security' });
   check('login with new password 303', relog.status === 303 && relog.headers.get('location') === '/app/settings/security', `${relog.status} ${relog.headers.get('location')}`);
 }
 

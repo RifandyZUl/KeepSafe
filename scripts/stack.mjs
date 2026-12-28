@@ -1,10 +1,11 @@
 // Helpers shared by fault-drill.mjs and load.mjs. Both target a running Docker
 // Compose stack of `compose.yaml`; COMPOSE_PROJECT_NAME and BASE_URL select it.
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 
 export const BASE = process.env.BASE_URL ?? 'http://localhost:8088';
 const PROJECT = process.env.COMPOSE_PROJECT_NAME ?? 'keepsafe';
-const PASSWORD = 'frasa sandi uji yang panjang sekali 2026';
+const PASSWORD = randomUUID();
 const PDF = Buffer.from(
   '%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n% padding padding padding\n' +
     'trailer\n<< /Root 1 0 R >>\nstartxref\n0\n%%EOF\n',
@@ -51,8 +52,14 @@ export async function newSession(label) {
   const email = `${label}-${Date.now()}@example.test`;
   const registered = await call('POST', '/auth/register', { json: { email, password: PASSWORD } });
   if (registered.status !== 202) throw new Error(`register: HTTP ${registered.status}`);
-  const mail = docker('exec', container('api'), 'sh', '-c', 'grep -lF -- "$1" /data/mail/*.eml | xargs cat', 'sh', email);
-  const token = mail.match(/token=(\w+)/)[1];
+  // The API sends the mail after it has answered.
+  const token = await until(
+    () =>
+      docker('exec', container('api'), 'sh', '-c', 'grep -lF -- "$1" /data/mail/*.eml | xargs -r cat', 'sh', email)
+        .match(/token=(\w+)/)?.[1],
+    10_000,
+  );
+  if (!token) throw new Error('verification mail did not arrive');
   await call('POST', '/auth/verify-email', { json: { token, password: PASSWORD } });
   const login = await call('POST', '/auth/login', { json: { email, password: PASSWORD } });
   if (login.status !== 200) throw new Error(`login: HTTP ${login.status}`);
