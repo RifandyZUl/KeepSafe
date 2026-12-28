@@ -223,7 +223,7 @@ Legenda: ✅ diuji dan lulus; 🟡 sebagian/implisit; ⬜ belum.
   baris dan manifes SHA-256 identik pada kedua run. Ini membuktikan langkah
   dump/restore dasar bekerja di lingkungan lokal, **bukan** backup penyedia,
   PITR, off-site, atau RPO/RTO. Laporan JSON tersimpan di `BACKUP_DIR`
-  (default `%TEMP%\keepsafe-restore-drill`).
+  (default `%TEMP%\keepsafe-restore-drill-<acak>`).
 - **Kontrak OpenAPI** (`scripts/check-openapi.mjs`): membandingkan path +
   metode di `docs/openapi.yaml` dengan panggilan `.route(` di
   `backend/apps/api/src/lib.rs`; hasil 22 Des 2026: 40 operasi di 28 path cocok. Skrip

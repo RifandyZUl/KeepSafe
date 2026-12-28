@@ -19,7 +19,7 @@
     </div>
   </header>
 
-  <main id="main" class="flex flex-1 items-start justify-center px-4 pb-16 pt-8 sm:items-center sm:px-6 sm:pt-0">
+  <main id="main" class="flex flex-1 items-start justify-center px-4 pb-16 pt-8 sm:items-center sm:px-6">
     <div class="w-full max-w-md">
       {@render children()}
     </div>

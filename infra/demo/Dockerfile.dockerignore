@@ -1,0 +1,9 @@
+**/node_modules
+**/target
+**/.svelte-kit
+**/build
+**/.env
+**/.env.*
+.git
+var
+docs

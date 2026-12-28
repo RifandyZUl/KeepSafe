@@ -11,7 +11,7 @@
   const code = $derived(form && 'code' in form ? form.code : '');
   const fields = $derived(form && 'fields' in form ? (form.fields as Record<string, string>) : {});
   // null, bukan '': string kosong menghapus isian yang diketik sebelum hidrasi.
-  const emailValue = $derived(form && 'email' in form && form.email ? form.email : null);
+  const emailValue = $derived(form && 'email' in form && form.email ? form.email : (data.demo?.email ?? null));
   const nextValue = $derived(form && 'next' in form && form.next ? form.next : data.next);
 </script>
 
@@ -28,6 +28,13 @@
   {#if deleted}
     <div class="alert alert-success mt-5" role="status">
       Akun Anda telah dihapus dan seluruh sesi telah diakhiri. Terima kasih telah menggunakan KeepSafe.
+    </div>
+  {/if}
+
+  {#if data.demo}
+    <div class="alert alert-info mt-5" role="note">
+      Ini demo dengan data contoh yang hanya bisa dilihat. Akun demo sudah terisi, tinggal tekan
+      <strong>Masuk</strong>.
     </div>
   {/if}
 
@@ -89,6 +96,7 @@
         type="password"
         autocomplete="current-password"
         required
+        value={data.demo?.password ?? null}
         aria-invalid={fields.password ? 'true' : undefined}
         aria-describedby={fields.password ? 'password-error' : undefined}
       />

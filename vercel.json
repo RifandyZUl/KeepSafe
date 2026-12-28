@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": { "deploymentEnabled": { "main": true, "**": false } },
+  "regions": ["sin1"],
+  "services": {
+    "demo": { "runtime": "container", "root": ".", "entrypoint": "infra/demo/Dockerfile" }
+  },
+  "rewrites": [{ "source": "/(.*)", "destination": { "service": "demo" } }]
+}

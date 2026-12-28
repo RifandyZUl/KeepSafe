@@ -146,7 +146,7 @@ menunjukkan run ulang final 22 Desember 2026 setelah rebuild image + smoke
 | Bersihkan database + volume sementara | Berhasil |
 | Total durasi | 14,8 detik (15,4) |
 
-Laporan JSON disimpan di `BACKUP_DIR` (default `%TEMP%\keepsafe-restore-drill`
+Laporan JSON disimpan di `BACKUP_DIR` (default `%TEMP%\keepsafe-restore-drill-<acak>`
 di Windows). Catatan batasan: latihan ini memakai container PostgreSQL dan
 volume lokal yang sama di satu host — **tidak** membuktikan backup penyedia,
 PITR, salinan off-site, enkripsi backup, atau RPO ≤24 jam/RTO ≤8 jam. Latihan

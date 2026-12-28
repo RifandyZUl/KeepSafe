@@ -160,6 +160,7 @@ Yang masih harus dipenuhi sebelum dibuka untuk umum: [docs/release-gates.md](doc
 [Peta data](docs/data-map.md) ·
 [Kebijakan retensi](docs/retention-policy.md) ·
 [Deployment](docs/deployment.md) ·
+[Demo online](docs/demo.md) ·
 [Runbook insiden](docs/runbooks/incident-response.md) ·
 [Runbook pemulihan](docs/runbooks/disaster-recovery.md)
 

@@ -14,7 +14,7 @@
 // RESTORE_VOLUME, BACKUP_DIR, HELPER_IMAGE.
 
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -29,7 +29,8 @@ const pgDb = env.PG_DB ?? 'keepsafe';
 const restoreDb = env.RESTORE_DB ?? `keepsafe_restore_drill_${randomBytes(3).toString('hex')}`;
 const storageVolume = env.STORAGE_VOLUME ?? 'keepsafe_storage-data';
 const restoreVolume = env.RESTORE_VOLUME ?? `keepsafe_storage_restore_${randomBytes(3).toString('hex')}`;
-const backupDir = resolve(env.BACKUP_DIR ?? join(tmpdir(), 'keepsafe-restore-drill'));
+// The dump holds personal data: mkdtemp gives a private folder nobody can prepare in advance.
+const backupDir = resolve(env.BACKUP_DIR ?? mkdtempSync(join(tmpdir(), 'keepsafe-restore-drill-')));
 const helperImage = env.HELPER_IMAGE ?? 'caddy:2-alpine';
 
 const startedAt = new Date();

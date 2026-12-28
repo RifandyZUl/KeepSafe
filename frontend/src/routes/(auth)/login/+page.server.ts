@@ -1,3 +1,4 @@
+import { DEMO_PASSWORD } from '$app/env/private';
 import { fail, redirect } from '@sveltejs/kit';
 import { apiRequest, fieldErrors, safeNext } from '#lib/server/api';
 import type { UserView } from '#lib/types';
@@ -6,7 +7,8 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = async ({ url }) => {
   return {
     next: safeNext(url.searchParams.get('next')),
-    deleted: url.searchParams.get('akun') === 'dihapus'
+    deleted: url.searchParams.get('akun') === 'dihapus',
+    demo: DEMO_PASSWORD ? { email: 'demo@example.com', password: DEMO_PASSWORD } : null
   };
 };
 
