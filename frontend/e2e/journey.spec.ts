@@ -64,6 +64,7 @@ test('daftar, garansi, unggah, ekspor, lalu hapus akun', async ({ page }, info) 
     await page.getByRole('button', { name: 'Tambah garansi' }).click();
     await expect(page.getByRole('heading', { name: 'Garansi resmi' })).toBeVisible();
     await expect(page.getByText('Segera berakhir').first()).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Kartu arsip' })).toContainText('tersisa');
     await expectAccessible(page);
   });
 

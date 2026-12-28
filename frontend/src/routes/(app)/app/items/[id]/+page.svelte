@@ -3,9 +3,10 @@
   import Icon from '#lib/components/Icon.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { api, failureMessage, type Outcome } from '#lib/api';
-  import { formatDateOnly, formatDateTime, formatPrice } from '#lib/format';
+  import { formatDateTime } from '#lib/format';
   import { documentStatusInfo } from '#lib/labels';
   import type { PageData } from './$types';
+  import ArchiveCard from './ArchiveCard.svelte';
   import EditItemForm from './EditItemForm.svelte';
   import NewWarrantyForm from './NewWarrantyForm.svelte';
   import WarrantyCard from './WarrantyCard.svelte';
@@ -112,33 +113,7 @@
 {#if editingItem}
   <EditItemForm {item} {report} onclose={() => (editingItem = false)} />
 {:else}
-  <section class="card mt-6 p-5 sm:p-6" aria-labelledby="info-barang">
-    <h2 id="info-barang" class="text-xl">Informasi barang</h2>
-    <dl class="mt-4 grid gap-x-8 gap-y-3.5 text-sm sm:grid-cols-2">
-      <div>
-        <dt class="text-xs font-semibold uppercase tracking-wide text-ink-faint">Tanggal pembelian</dt>
-        <dd class="mt-1 font-medium">{item.purchased_on ? formatDateOnly(item.purchased_on) : 'Belum dicatat'}</dd>
-      </div>
-      <div>
-        <dt class="text-xs font-semibold uppercase tracking-wide text-ink-faint">Harga</dt>
-        <dd class="mt-1 font-medium font-numeric">{item.price ? formatPrice(item.price, item.currency) : 'Belum dicatat'}</dd>
-      </div>
-      <div>
-        <dt class="text-xs font-semibold uppercase tracking-wide text-ink-faint">Toko / penjual</dt>
-        <dd class="mt-1 font-medium">{item.merchant || 'Belum dicatat'}</dd>
-      </div>
-      <div>
-        <dt class="text-xs font-semibold uppercase tracking-wide text-ink-faint">Jumlah garansi</dt>
-        <dd class="mt-1 font-medium">{warranties.length} garansi tercatat</dd>
-      </div>
-      {#if item.description}
-        <div class="sm:col-span-2">
-          <dt class="text-xs font-semibold uppercase tracking-wide text-ink-faint">Deskripsi</dt>
-          <dd class="mt-1 whitespace-pre-line text-ink-soft">{item.description}</dd>
-        </div>
-      {/if}
-    </dl>
-  </section>
+  <ArchiveCard {item} {warranties} {documents} />
 {/if}
 
 <!-- Warranties -->
