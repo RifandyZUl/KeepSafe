@@ -162,3 +162,7 @@ Yang masih harus dipenuhi sebelum dibuka untuk umum: [docs/release-gates.md](doc
 [Deployment](docs/deployment.md) ·
 [Runbook insiden](docs/runbooks/incident-response.md) ·
 [Runbook pemulihan](docs/runbooks/disaster-recovery.md)
+
+## Lisensi
+
+[MIT](LICENSE)
