@@ -29,6 +29,9 @@ COPY --from=builder /src/migrations /app/migrations
 
 WORKDIR /app
 ENV MIGRATIONS_DIR=/app/migrations
+# A fixed threshold makes glibc return each 19 MiB password-hash buffer to the system;
+# by default it keeps one per thread, close to 1 GB after a burst of sign-ins.
+ENV MALLOC_MMAP_THRESHOLD_=1048576
 
 FROM base AS worker
 
