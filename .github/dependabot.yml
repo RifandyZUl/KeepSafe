@@ -1,12 +1,15 @@
 # Images are pinned by digest, so new versions arrive only through these PRs.
-# The inline image of the backup service in compose.prod.yaml is not covered:
-# give it the same digest as the postgres service.
+# A new major PostgreSQL cannot read the old data directory, so that upgrade is
+# done by hand: back up, change the version, restore.
 version: 2
 updates:
   - package-ecosystem: docker
     directories: [/backend, /frontend, /infra/demo]
     schedule:
       interval: monthly
+    ignore:
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
     groups:
       images:
         patterns: ["*"]
@@ -14,6 +17,9 @@ updates:
     directories: [/, /infra/deploy]
     schedule:
       interval: monthly
+    ignore:
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
     groups:
       images:
         patterns: ["*"]
