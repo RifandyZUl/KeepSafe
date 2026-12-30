@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use keepsafe_application::{AppConfig, Services};
 use keepsafe_domain::file::MAX_FILE_BYTES;
+use sqlx::postgres::{PgConnectOptions, PgSslMode};
 
 #[derive(Debug, Clone)]
 pub enum StorageSettings {
@@ -116,6 +117,8 @@ pub struct Settings {
     pub upload_max_bytes: u64,
     pub storage_quota_bytes: u64,
     pub export_ttl_hours: i64,
+    pub allow_registration: bool,
+    pub alert_email: Option<String>,
     pub max_login_attempts_per_email: u32,
     pub max_login_attempts_per_ip: u32,
     pub run_migrations: bool,
@@ -154,6 +157,7 @@ impl std::fmt::Debug for Settings {
             .field("upload_max_bytes", &self.upload_max_bytes)
             .field("storage_quota_bytes", &self.storage_quota_bytes)
             .field("export_ttl_hours", &self.export_ttl_hours)
+            .field("allow_registration", &self.allow_registration)
             .field("run_migrations", &self.run_migrations)
             .field("trust_proxy_hops", &self.trust_proxy_hops)
             .field("storage", &format_args!("{}", self.storage.driver()))
@@ -355,6 +359,8 @@ impl Settings {
             upload_max_bytes,
             storage_quota_bytes,
             export_ttl_hours,
+            allow_registration: env_bool("ALLOW_REGISTRATION", false)?,
+            alert_email: env_opt("ALERT_EMAIL"),
             max_login_attempts_per_email,
             max_login_attempts_per_ip,
             run_migrations: env_bool("RUN_MIGRATIONS", false)?,
@@ -427,6 +433,19 @@ impl Settings {
             if self.database_url.contains("localhost") || self.database_url.contains("127.0.0.1") {
                 return Err("Produksi tidak boleh memakai database lokal default".to_string());
             }
+            // A name without a dot is a container on the same private network.
+            let database: PgConnectOptions = self
+                .database_url
+                .parse()
+                .map_err(|_| "DATABASE_URL tidak valid".to_string())?;
+            if database.get_host().contains(['.', ':'])
+                && !matches!(database.get_ssl_mode(), PgSslMode::VerifyFull)
+            {
+                return Err(
+                    "Produksi membutuhkan sslmode=verify-full di DATABASE_URL untuk database di jaringan lain"
+                        .to_string(),
+                );
+            }
         }
         Ok(())
     }
@@ -444,6 +463,8 @@ impl Settings {
             upload_max_bytes: self.upload_max_bytes,
             storage_quota_bytes: self.storage_quota_bytes,
             export_ttl_hours: self.export_ttl_hours,
+            allow_registration: self.allow_registration,
+            alert_email: self.alert_email.clone(),
             max_login_attempts_per_email: self.max_login_attempts_per_email,
             max_login_attempts_per_ip: self.max_login_attempts_per_ip,
             audit_retention_days: self.audit_retention_days,
@@ -468,6 +489,8 @@ impl Settings {
             upload_max_bytes: MAX_FILE_BYTES,
             storage_quota_bytes: 64 * 1024 * 1024,
             export_ttl_hours: 1,
+            allow_registration: true,
+            alert_email: None,
             max_login_attempts_per_email: 100_000,
             max_login_attempts_per_ip: 100_000,
             run_migrations: false,
@@ -542,7 +565,7 @@ mod tests {
 
     fn production_settings() -> Settings {
         let mut settings = Settings::for_tests(
-            "postgres://keepsafe:secret@db.internal:5432/keepsafe".to_string(),
+            "postgres://keepsafe:secret@db.internal:5432/keepsafe?sslmode=verify-full".to_string(),
             &std::env::temp_dir(),
         );
         settings.app_env = "production".to_string();
@@ -606,6 +629,11 @@ mod tests {
         let mut settings = production_settings();
         settings.database_url = "postgres://keepsafe:keepsafe@localhost:5432/keepsafe".to_string();
         assert!(settings.validate().is_err());
+        let mut settings = production_settings();
+        settings.database_url = "postgres://keepsafe:secret@db.internal/keepsafe".to_string();
+        assert!(settings.validate().is_err());
+        settings.database_url = "postgres://keepsafe:secret@postgres:5432/keepsafe".to_string();
+        assert_eq!(settings.validate(), Ok(()));
     }
 
     #[test]

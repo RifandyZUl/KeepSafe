@@ -100,7 +100,7 @@
   </main>
 
   <footer class="mx-auto hidden w-full max-w-6xl border-t border-line px-6 py-4 text-xs text-ink-faint md:block">
-    KeepSafe beta · Pengingat hanya tampil di aplikasi, bukan notifikasi yang dijamin terkirim · © {year}
+    KeepSafe · Pengingat hanya tampil di aplikasi, bukan notifikasi yang dijamin terkirim · © {year}
   </footer>
 
   <!-- Mobile bottom navigation -->

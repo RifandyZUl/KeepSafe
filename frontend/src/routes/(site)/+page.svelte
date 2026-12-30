@@ -1,6 +1,8 @@
 <script lang="ts">
   import Icon from '#lib/components/Icon.svelte';
 
+  let { data } = $props();
+
   const steps = [
     {
       n: '01',
@@ -68,10 +70,16 @@
         kapan masa garantinya mendekati akhir.
       </p>
       <div class="mt-8 flex flex-col gap-3 sm:flex-row">
-        <a href="/register" class="btn btn-primary px-6">
-          Mulai simpan <Icon name="arrow-right" size={17} />
-        </a>
-        <a href="/login" class="btn btn-secondary px-6">Sudah punya akun? Masuk</a>
+        {#if data.canRegister}
+          <a href="/register" class="btn btn-primary px-6">
+            Mulai simpan <Icon name="arrow-right" size={17} />
+          </a>
+          <a href="/login" class="btn btn-secondary px-6">Sudah punya akun? Masuk</a>
+        {:else}
+          <a href="/login" class="btn btn-primary px-6">
+            Masuk <Icon name="arrow-right" size={17} />
+          </a>
+        {/if}
       </div>
       <ul class="mt-8 grid gap-2 text-sm text-ink-soft">
         <li class="flex items-start gap-2">
@@ -235,7 +243,7 @@
         </h2>
       </div>
       <p class="mt-3 leading-relaxed text-amber-strong">
-        KeepSafe beta <strong>tidak ditujukan</strong> untuk identitas resmi, data kesehatan,
+        KeepSafe <strong>tidak ditujukan</strong> untuk identitas resmi, data kesehatan,
         data keuangan rahasia, atau dokumen anak. Mohon jangan mengunggah:
       </p>
       <ul class="mt-3 grid gap-1.5 text-[0.93rem] text-amber-strong">
@@ -310,7 +318,9 @@
       </p>
     </div>
     <div class="flex flex-col gap-2.5 sm:flex-row">
-      <a href="/register" class="btn btn-primary px-6">Buat akun</a>
+      <a href={data.canRegister ? '/register' : '/login'} class="btn btn-primary px-6">
+        {data.canRegister ? 'Buat akun' : 'Masuk'}
+      </a>
       <a href="/legal/privacy" class="btn btn-secondary px-6">Baca kebijakan privasi</a>
     </div>
   </div>

@@ -2,7 +2,7 @@
 //
 // The browser-facing API base (`/api/v1`) is on the same origin in every
 // environment; on the server we call the API through an internal URL and
-// explicitly forward only the session cookie, the proxy's X-Forwarded-For, and the
+// forward the browser's cookies, the proxy's X-Forwarded-For, and the
 // browser's Origin header (required by the API's CSRF check for unsafe methods).
 
 import { API_INTERNAL_URL, PUBLIC_BASE_URL } from '$app/env/private';

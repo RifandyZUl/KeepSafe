@@ -1,8 +1,8 @@
 # Deployment dan konfigurasi
 
-Dokumen ini menjelaskan cara menjalankan KeepSafe di lokal, di stack container
-single-host, dan kerangka produksi. **Kerangka produksi belum turnkey dan belum
-diuji terhadap layanan cloud nyata** — lihat [release-gates.md](release-gates.md).
+Dokumen ini adalah acuan konfigurasi. Untuk memasang di server sendiri, ikuti
+[server.md](server.md). Susunan servernya sudah digladi lokal, tetapi **belum diuji
+terhadap layanan cloud nyata** — lihat [release-gates.md](release-gates.md).
 
 ## 1. Topologi
 
@@ -45,6 +45,8 @@ mengekspos API langsung ke internet atau memanggilnya dari origin lain.
 | `UPLOAD_MAX_BYTES` | tidak | `15728640` | Maksimum 15 MiB; nilai lebih besar di-clamp |
 | `STORAGE_QUOTA_BYTES` | tidak | `1073741824` | Kuota per akun (1 GiB) |
 | `EXPORT_TTL_HOURS` | tidak | `1` | Umur ZIP ekspor |
+| `ALLOW_REGISTRATION` | tidak | `false` | `true` membuka pendaftaran bebas. Tanpa itu akun dibuat lewat `keepsafe-api invite <email>` |
+| `ALERT_EMAIL` | tidak | kosong | Penerima peringatan masalah dari worker, paling banyak sekali sehari |
 | `MAX_LOGIN_ATTEMPTS_PER_EMAIL` | tidak | `10` | Per 15 menit |
 | `MAX_LOGIN_ATTEMPTS_PER_IP` | tidak | `30` | Per 15 menit |
 | `TRUST_PROXY_HOPS` | tidak | `0` | Jumlah proxy tepercaya untuk `X-Forwarded-For` (0 = abaikan; di belakang Caddy = 1) |
@@ -72,7 +74,7 @@ mengekspos API langsung ke internet atau memanggilnya dari origin lain.
 | `EXPORT_METADATA_RETENTION_DAYS` | tidak | `90` | Umur metadata ekspor terminal; tugas retensi worker (7–3650) |
 | `DELETION_REQUEST_RETENTION_DAYS` | tidak | `365` | Umur permintaan penghapusan akun terminal; tugas retensi worker (7–3650) |
 | `WORKER_POLL_SECONDS` | tidak | `2` | Interval polling outbox |
-| `WORKER_RECONCILE_EVERY` | tidak | `15` | Interval rekonsiliasi (detik) |
+| `WORKER_RECONCILE_EVERY` | tidak | `15` | Interval rekonsiliasi (jumlah putaran worker) |
 
 ### Web (adapter-node)
 
@@ -81,6 +83,7 @@ mengekspos API langsung ke internet atau memanggilnya dari origin lain.
 | `ORIGIN` | ya di produksi | **Harus sama persis** dengan origin publik (`PUBLIC_BASE_URL`), termasuk skema dan port |
 | `PUBLIC_BASE_URL` | ya | Dipakai sebagai fallback `Origin` saat SSR memanggil API |
 | `API_INTERNAL_URL` | ya | URL API dari sisi server, mis. `http://api:8080/api/v1` |
+| `CONTACT_EMAIL` | ya di produksi | Ditampilkan di halaman legal dan bagian bawah situs |
 | `HOST` | tidak | `0.0.0.0` di container |
 | `PORT` | tidak | `3000` |
 
@@ -259,8 +262,7 @@ minimal sebesar `STORAGE_QUOTA_BYTES`.
   ekspor & penghapusan terminal, dan bucket rate limit. Pantau log `retention`;
   untuk tabel sangat besar pertimbangkan batch/partisi. Retensi log aplikasi
   tetap mengikuti penyedia log.
-- Ganti kontak placeholder (`privasi@keepsafe.example`,
-  `keamanan@keepsafe.example`) dan terbitkan kebijakan hukum final sebelum
+- Isi `CONTACT_EMAIL` dan terbitkan kebijakan hukum final sebelum
   publikasi.
 
 ## 10. Yang belum ada

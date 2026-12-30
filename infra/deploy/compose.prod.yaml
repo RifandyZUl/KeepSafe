@@ -1,41 +1,26 @@
-# KeepSafe — REFERENCE ONLY production compose skeleton.
+# KeepSafe on one server: HTTPS, database, virus scanner and daily backups.
+# User files live in a private S3-compatible bucket (for example Cloudflare R2).
 #
-# This file documents the environment a production deployment must provide.
-# It is NOT a hardened, turnkey production deployment and has not been tested
-# against real managed services. Before public beta you must:
-#   - provision managed PostgreSQL with backups + PITR, and a private
-#     S3-compatible bucket with versioning / lifecycle rules;
-#   - create secrets in a secret manager and inject them at runtime (never
-#     commit them to an env file);
-#   - run at least two API instances behind the TLS proxy and replace the
-#     in-memory rate limiter with a shared store (see docs/release-gates.md);
-#   - configure real ClamAV capacity or a scanning service, and a verified
-#     Resend sending domain;
-#   - complete legal review (privacy notice, terms, data processing agreement,
-#     retention and backup policy) and replace placeholder contacts.
-#
-# Run with:
+# Step-by-step guide: docs/server.md. In short:
+#   cp infra/deploy/.env.example infra/deploy/.env   # then fill it in
 #   docker compose -f infra/deploy/compose.prod.yaml up -d --build
-# using a private `.env` file or environment injection.
 #
-# Usage of named services here:
-#   edge   : Caddy with automatic TLS for $PUBLIC_HOST
-#   api    : keepsafe-api (APP_ENV=production fails closed on weak config)
-#   worker : keepsafe-worker
-#   web    : keepsafe-web (adapter-node)
+# Rehearsed locally with stand-ins for the providers: scripts/prod-rehearsal.sh.
 
 name: keepsafe-prod
 
 x-rust-env: &rust-env
   APP_ENV: production
-  DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL to a managed PostgreSQL URL}
+  DATABASE_URL: postgres://keepsafe:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/keepsafe
   PUBLIC_BASE_URL: https://${PUBLIC_HOST:?set PUBLIC_HOST to the public hostname}
   COOKIE_SECURE: "true"
   COOKIE_NAME: __Host-keepsafe_session
-  SESSION_IDLE_MINUTES: "30"
-  SESSION_ABSOLUTE_HOURS: "24"
+  SESSION_IDLE_MINUTES: ${SESSION_IDLE_MINUTES:-30}
+  SESSION_ABSOLUTE_HOURS: ${SESSION_ABSOLUTE_HOURS:-24}
   UPLOAD_MAX_BYTES: "15728640"
   STORAGE_QUOTA_BYTES: ${STORAGE_QUOTA_BYTES:-1073741824}
+  ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-false}
+  ALERT_EMAIL: ${CONTACT_EMAIL:-}
   EXPORT_TTL_HOURS: "${EXPORT_TTL_HOURS:-1}"
   MAX_LOGIN_ATTEMPTS_PER_EMAIL: "10"
   MAX_LOGIN_ATTEMPTS_PER_IP: "30"
@@ -43,12 +28,12 @@ x-rust-env: &rust-env
   STORAGE_DRIVER: s3
   S3_BUCKET: ${S3_BUCKET:?set S3_BUCKET (private bucket)}
   S3_REGION: ${S3_REGION:?set S3_REGION}
-  S3_ENDPOINT: ${S3_ENDPOINT:-}
+  S3_ENDPOINT: ${S3_ENDPOINT:?set S3_ENDPOINT}
   S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?set S3_ACCESS_KEY_ID}
   S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?set S3_SECRET_ACCESS_KEY}
   S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-false}
   SCANNER_MODE: clamav
-  CLAMAV_ADDR: ${CLAMAV_ADDR:?set CLAMAV_ADDR to the private scanner endpoint}
+  CLAMAV_ADDR: clamav:3310
   MAIL_DRIVER: resend
   RESEND_API_KEY: ${RESEND_API_KEY:?set RESEND_API_KEY}
   MAIL_FROM: ${MAIL_FROM:?set MAIL_FROM to a verified sender}
@@ -60,12 +45,73 @@ x-rust-env: &rust-env
   DELETION_REQUEST_RETENTION_DAYS: "${DELETION_REQUEST_RETENTION_DAYS:-365}"
   MIGRATIONS_DIR: /app/migrations
 
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "5"
+
 services:
+  postgres:
+    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./init-db.sh:/docker-entrypoint-initdb.d/init-db.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keepsafe -d keepsafe"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  clamav:
+    image: clamav/clamav:stable@sha256:46eb6eaa5c37f92e472b9347090a5bb09f6d2ed57a0fce36af0843ddea98eddd
+    restart: unless-stopped
+    logging: *logging
+    volumes:
+      - clamdb:/var/lib/clamav
+
+  # One database dump a day to a second bucket; see backup.sh.
+  backup:
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+        RUN apk add --no-cache curl
+        COPY --chmod=755 backup.sh /usr/local/bin/backup
+        USER postgres
+        ENTRYPOINT ["backup"]
+        CMD ["daily"]
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      PGHOST: postgres
+      PGUSER: keepsafe
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: keepsafe
+      S3_REGION: ${S3_REGION}
+      S3_ENDPOINT: ${S3_ENDPOINT}
+      BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:?set BACKUP_S3_BUCKET (a second private bucket)}
+      BACKUP_S3_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY_ID:?set BACKUP_S3_ACCESS_KEY_ID}
+      BACKUP_S3_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_ACCESS_KEY:?set BACKUP_S3_SECRET_ACCESS_KEY}
+    healthcheck:
+      # Unhealthy when the last successful backup is older than 26 hours.
+      test: ["CMD-SHELL", "find /tmp/last-backup -mmin -1560 | grep -q ."]
+      interval: 60s
+      start_period: 5m
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   api:
     build:
       context: ../../backend
       target: api
     restart: unless-stopped
+    logging: *logging
     environment:
       <<: *rust-env
       BIND_ADDR: 0.0.0.0:8080
@@ -73,28 +119,36 @@ services:
       DB_MAX_CONNECTIONS: ${DB_MAX_CONNECTIONS:-20}
     expose:
       - "8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   worker:
     build:
       context: ../../backend
       target: worker
     restart: unless-stopped
+    logging: *logging
     environment:
       <<: *rust-env
       RUN_MIGRATIONS: "false"
       WORKER_POLL_SECONDS: "2"
       WORKER_RECONCILE_EVERY: "15"
     depends_on:
-      - api
+      api:
+        condition: service_healthy
 
   web:
     build:
       context: ../../frontend
     restart: unless-stopped
+    logging: *logging
     environment:
       ORIGIN: https://${PUBLIC_HOST}
       PUBLIC_BASE_URL: https://${PUBLIC_HOST}
       API_INTERNAL_URL: http://api:8080/api/v1
+      CONTACT_EMAIL: ${CONTACT_EMAIL:-}
+      ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-false}
       HOST: 0.0.0.0
       PORT: "3000"
     expose:
@@ -103,8 +157,9 @@ services:
       - api
 
   edge:
-    image: caddy:2-alpine
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     restart: unless-stopped
+    logging: *logging
     ports:
       - "80:80"
       - "443:443"
@@ -122,5 +177,7 @@ services:
       - web
 
 volumes:
+  pgdata:
+  clamdb:
   caddy-data:
   caddy-config:

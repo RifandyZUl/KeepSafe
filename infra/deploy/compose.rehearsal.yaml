@@ -1,24 +1,10 @@
 # Local rehearsal of compose.prod.yaml: same images, APP_ENV=production, HTTPS,
-# S3 storage and the Resend adapter, with local stand-ins for the managed
-# services. It proves the production configuration boots and passes the smoke
-# test; it proves nothing about the real providers. Needs ports 80 and 443.
+# S3 storage and the Resend adapter, with local stand-ins for the bucket
+# and email providers. It proves that the production configuration boots, passes
+# the smoke test and restores from its own backup; it proves nothing about the real providers. Needs ports 80 and 443.
 # Run it with scripts/prod-rehearsal.sh.
 
 services:
-  postgres:
-    image: postgres:18-alpine
-    environment:
-      POSTGRES_USER: keepsafe
-      POSTGRES_PASSWORD: rehearsal
-      POSTGRES_DB: keepsafe
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U keepsafe -d keepsafe"]
-      interval: 3s
-      retries: 20
-
-  clamav:
-    image: clamav/clamav:stable
-
   s3:
     image: versity/versitygw:v1.11.0
     command: ["posix", "/data"]
@@ -50,11 +36,12 @@ services:
       - -H
       - "x-amz-content-sha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
       - http://s3:7070/${S3_BUCKET}
+      - http://s3:7070/${BACKUP_S3_BUCKET}
     depends_on:
       - s3
 
   resend:
-    image: node:26-slim
+    image: node:26-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e
     command: ["node", "/mock-resend.mjs"]
     environment:
       RESEND_API_KEY: ${RESEND_API_KEY}
@@ -66,8 +53,6 @@ services:
     environment:
       RESEND_BASE_URL: http://resend:3000
     depends_on:
-      postgres:
-        condition: service_healthy
       s3-bucket:
         condition: service_completed_successfully
 

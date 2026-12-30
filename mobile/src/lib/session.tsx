@@ -15,7 +15,7 @@ interface Session {
 interface SessionValue {
   /** `undefined` selama penyimpanan perangkat dibaca. */
   session: Session | null | undefined;
-  signIn(email: string, password: string): Promise<void>;
+  signIn(email: string, password: string, code?: string): Promise<void>;
   /** `expired`: server sudah menolak token, jadi tidak perlu dicabut. */
   signOut(reason?: 'expired'): Promise<void>;
   expired: boolean;
@@ -47,8 +47,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       .catch(() => setSession(null));
   }, []);
 
-  async function signIn(email: string, password: string) {
-    const { token, user } = await api<TokenResponse>('/auth/token', { json: { email, password } });
+  async function signIn(email: string, password: string, code?: string) {
+    const { token, user } = await api<TokenResponse>('/auth/token', { json: { email, password, code } });
     const next = { token, user, server: SERVER_URL };
     await SecureStore.setItemAsync(KEY, JSON.stringify(next));
     setExpired(false);

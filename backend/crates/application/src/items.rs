@@ -13,7 +13,7 @@ use crate::audit;
 use crate::context::Services;
 use crate::dto::{CreateItemInput, ItemView, Page, UpdateItemInput};
 use crate::error::AppError;
-use crate::util::{clamp_limit, clean_optional, format_price};
+use crate::util::{clamp_limit, clean_optional, ensure_room, format_price};
 
 #[derive(Debug, sqlx::FromRow)]
 struct ItemRow {
@@ -227,6 +227,12 @@ pub async fn create_item(
     let description = description.expect("validated above");
     let merchant = merchant.expect("validated above");
     let currency = currency.expect("validated above");
+    ensure_room(
+        &services.pool,
+        "SELECT count(*) FROM items WHERE owner_user_id = $1",
+        owner_user_id,
+    )
+    .await?;
 
     let sql = format!(
         "INSERT INTO items (owner_user_id, name, description, purchased_on, price, currency, merchant) \

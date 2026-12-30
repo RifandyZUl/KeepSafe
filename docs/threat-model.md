@@ -134,9 +134,9 @@ flowchart LR
   mengirim email verifikasi ke alamat orang lain, paling banyak 5 per jam.
 - **Penghapusan akun yang salah sasaran.** Frasa konfirmasi persis + kata
   sandi + rate limit; akses dicabut seketika; status dapat dilacak.
-- **Email hilang saat API mati mendadak.** Email dikirim di latar belakang tanpa
-  outbox. Shutdown normal menunggu paling lama 10 detik; selain itu pengguna
-  mendaftar atau meminta reset ulang.
+- **Email hilang saat API mati mendadak.** Permintaan email dicatat di outbox (tanpa
+  token). API mencoba sekali; bila gagal atau mati, worker mengulang sekitar
+  20 menit dengan token baru. Kegagalan akhir memicu peringatan ke pengelola.
 - **SSRF.** Tidak ada endpoint yang mengambil URL yang diberikan pengguna.
 - **Penyalahgunaan storage.** Kuota per akun; objek yatim dibersihkan;
   rekonsiliasi mendeteksi objek hilang.
@@ -162,12 +162,13 @@ dan serangannya diulang secara lokal kecuali disebutkan lain.
 | P0 | Bucket/IAM produksi salah konfigurasi | Uji staging dengan penyedia cloud nyata, canary objek privat, policy check otomatis (adapter S3 sudah lulus uji MinIO lokal: roundtrip, prefix, akses anonim ditolak) |
 | P0 | Belum ada review keamanan independen | Pentest/peer review kompeten; 0 critical/high |
 | P1 | Kapasitas limiter dan API baru diukur di satu mesin | Ulangi `scripts/load.mjs` di staging + pantau pool DB; pertimbangkan Redis bila bottleneck |
-| P1 | `TRUST_PROXY_HOPS` salah saat menambah CDN/load balancer | Uji di staging: `X-Forwarded-For` palsu tidak boleh mengubah jatah |
+| P1 | `TRUST_PROXY_HOPS` terlalu kecil atau besar saat menambah CDN/load balancer | Uji di staging: `X-Forwarded-For` palsu tidak boleh mengubah jatah |
 | P2 | Penyerang dengan blok IPv6 besar punya banyak jatah IP | Batas per email tetap berlaku; tambahkan batas per /48 atau WAF bila disalahgunakan |
 | P1 | ClamAV/Resend belum diuji layanan nyata | Uji staging dengan daemon terkelola dan domain terverifikasi (Resend adapter sudah diuji terhadap server tiruan lokal) |
 | P1 | Backup/restore produksi belum terbukti | Latihan restore lokal 22 Des 2026 lulus (16 tabel/182 baris + 4 objek SHA-256 identik); lanjutkan dengan backup penyedia/PITR/off-site, skenario mismatch, dan ukur RPO/RTO |
-| P1 | Alert & metrik belum terpasang | Metrik, alert, on-call/eskalasi (atau nyatakan best-effort) |
+| P1 | Metrik belum terpasang | Worker mengirim email peringatan (`ALERT_EMAIL`), tetapi server yang mati total hanya terlihat dari pemantau uptime luar |
 | P1 | XSS same-origin tetap bisa melakukan aksi | Pertahankan CSP ketat, escaping, review; pertimbangkan Trusted Types |
 | P2 | Tanpa RLS | Pertimbangkan RLS PostgreSQL sebagai lapisan kedua |
 | P2 | Retensi log aplikasi belum otomatis | Retensi audit/outbox/sesi/metadata sudah dijalankan worker; log aplikasi ikuti penyedia log |
-| P2 | Tanpa MFA | Evaluasi TOTP/passkey untuk beta publik |
+| P2 | Verifikasi dua langkah opsional, kuncinya tersimpan tanpa enkripsi di DB | Wajibkan bagi pengelola; enkripsi kunci bila ada penyimpanan kunci |
+| P2 | PDF terenkripsi tidak bisa diperiksa isinya | ClamAV menjadi satu-satunya pemeriksaan; unduhan selalu berupa lampiran |

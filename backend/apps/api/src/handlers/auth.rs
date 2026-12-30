@@ -12,9 +12,11 @@ use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, Utc};
 use keepsafe_application::auth::{self, RevocationResult};
 use keepsafe_application::dto::{
-    ChangePasswordInput, ForgotPasswordInput, LoginInput, MessageResponse, RegisterInput,
-    ResetPasswordInput, RevokeSessionsInput, UserView, VerifyEmailInput,
+    ChangePasswordInput, ForgotPasswordInput, LoginInput, MessageResponse, ReauthInput,
+    RegisterInput, ResetPasswordInput, RevokeSessionsInput, TwoFactorCodeInput,
+    TwoFactorDisableInput, TwoFactorSetupView, UserView, VerifyEmailInput,
 };
+use keepsafe_application::two_factor;
 use serde::Serialize;
 
 fn no_content() -> Response {
@@ -97,7 +99,7 @@ pub async fn token(
 /// `POST /auth/logout` — always 204 and always clears the cookie.
 pub async fn logout(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Response> {
     let token = session_token(&headers, &state.cookie_name);
-    auth::logout(&state.services, token.as_deref()).await?;
+    auth::logout(&state.services, token.as_deref(), &request_id()).await?;
     let response = no_content();
     Ok(with_cookie(response, clear_session_cookie(&state)))
 }
@@ -145,6 +147,37 @@ pub async fn change_password(
 ) -> ApiResult<Response> {
     let rid = request_id();
     auth::change_password(&state.services, &auth, input, &rid).await?;
+    Ok(no_content())
+}
+
+/// `POST /auth/two-factor/setup` — a pending secret for the authenticator app.
+pub async fn two_factor_setup(
+    State(state): State<AppState>,
+    AuthUser(auth): AuthUser,
+    ApiJson(input): ApiJson<ReauthInput>,
+) -> ApiResult<Json<TwoFactorSetupView>> {
+    Ok(Json(
+        two_factor::setup(&state.services, &auth, input).await?,
+    ))
+}
+
+/// `POST /auth/two-factor/enable` — ends every other session.
+pub async fn two_factor_enable(
+    State(state): State<AppState>,
+    AuthUser(auth): AuthUser,
+    ApiJson(input): ApiJson<TwoFactorCodeInput>,
+) -> ApiResult<Response> {
+    two_factor::enable(&state.services, &auth, input, &request_id()).await?;
+    Ok(no_content())
+}
+
+/// `POST /auth/two-factor/disable` — needs the password and a code.
+pub async fn two_factor_disable(
+    State(state): State<AppState>,
+    AuthUser(auth): AuthUser,
+    ApiJson(input): ApiJson<TwoFactorDisableInput>,
+) -> ApiResult<Response> {
+    two_factor::disable(&state.services, &auth, input, &request_id()).await?;
     Ok(no_content())
 }
 

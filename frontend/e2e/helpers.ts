@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createHmac } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page } from '@playwright/test';
 
@@ -37,6 +38,18 @@ export async function expectAccessible(page: Page): Promise<void> {
     expect(summary, `${page.url()} (${dark ? 'gelap' : 'terang'})`).toEqual([]);
   }
   await page.evaluate(() => document.documentElement.classList.remove('dark'));
+}
+
+/** RFC 6238 code, `offset` steps of 30 seconds from now. */
+export function totp(secret: string, offset = 0): string {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  const bits = [...secret].map((c) => alphabet.indexOf(c).toString(2).padStart(5, '0')).join('');
+  const key = Buffer.from(bits.match(/.{8}/g)!.map((byte) => parseInt(byte, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000) + offset));
+  const mac = createHmac('sha1', key).update(counter).digest();
+  const value = mac.readUInt32BE(mac[19] & 15) & 0x7fffffff;
+  return String(value % 1_000_000).padStart(6, '0');
 }
 
 /** Read the verification link from the file mailer inside the API container. */

@@ -42,6 +42,18 @@ pub fn router(state: AppState) -> Router {
             "/auth/password/change",
             post(handlers::auth::change_password),
         )
+        .route(
+            "/auth/two-factor/setup",
+            post(handlers::auth::two_factor_setup),
+        )
+        .route(
+            "/auth/two-factor/enable",
+            post(handlers::auth::two_factor_enable),
+        )
+        .route(
+            "/auth/two-factor/disable",
+            post(handlers::auth::two_factor_disable),
+        )
         .route("/auth/sessions", get(handlers::auth::list_sessions))
         .route(
             "/auth/sessions/revoke",

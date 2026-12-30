@@ -25,7 +25,7 @@
 |---|---|---|
 | Akun aktif (email, hash sandi, zona waktu) | Selama akun aktif | — |
 | Barang, dokumen, garansi, pengingat | Selama akun aktif; soft delete saat dihapus pengguna | `deleted_at`; akses langsung ditutup |
-| Berkas fisik (`clean/`, `quarantine/`) | Sampai dokumen/akun dihapus | Worker menghapus objek; rekonsiliasi membersihkan yatim > 60 menit |
+| Berkas fisik (`clean/`, `quarantine/`) | Sampai dokumen/akun dihapus | Worker menghapus objek; objek tanpa baris hanya dilaporkan (`unknown_files`) |
 | Sesi | Idle 30 menit; absolut 24 jam; atau saat dicabut | Kueri menolak sesi kedaluwarsa; worker menghapus baris kedaluwarsa/dicabut yang berumur > 1 hari |
 | Token verifikasi email | 24 jam / sekali pakai | Validasi `expires_at` + `used_at`; worker menghapus token kedaluwarsa > 1 hari |
 | Token reset sandi | 30 menit / sekali pakai | Idem |
@@ -85,7 +85,7 @@ Saat ini penghapusan otomatis yang **sudah** berjalan:
 
 - objek berkas saat dokumen/akun dihapus (worker);
 - ekspor kedaluwarsa (worker/rekonsiliasi);
-- objek yatim > 60 menit (rekonsiliasi);
+- objek ekspor yatim > 60 menit (rekonsiliasi);
 - penyelesaian permintaan penghapusan akun (rekonsiliasi);
 - **tugas retensi worker** (`worker::run_retention`): dijalankan saat worker
   start lalu setiap 6 jam. Tugas ini menghapus sesi kedaluwarsa/dicabut > 1
@@ -110,7 +110,10 @@ Konfigurasi (semua dibatasi 7–3650 hari oleh validasi settings):
 Belum berjalan otomatis (tugas operator):
 
 - rotasi dan retensi log aplikasi (tergantung penyedia log);
-- retensi backup mengikuti siklus penyedia (lihat bagian Backup).
+- penghapusan objek `unknown_files` setelah pemulihan basis data.
+
+Cadangan basis data harian ditimpa menurut tanggal, jadi data terhapus dapat bertahan
+di cadangan hingga sekitar dua bulan ([server.md](server.md)).
 
 Catatan operasional: jangan menurunkan `AUDIT_RETENTION_DAYS` di bawah
 kebutuhan investigasi insiden yang sedang berjalan; jika ada investigasi,
@@ -124,8 +127,7 @@ sangat besar, pantau durasi dan indeks (`occurred_at`, `processed_at`,
 - **Akses & koreksi** — melalui halaman aplikasi.
 - **Ekspor** — `/app/settings/privacy`, ZIP berumur pendek.
 - **Penghapusan** — `/app/settings/privacy`, kata sandi + `HAPUS AKUN`.
-- **Kontak** — `privasi@keepsafe.example` (placeholder; ganti sebelum rilis)
-  dan `keamanan@keepsafe.example` untuk laporan keamanan.
+- **Kontak** — alamat di variabel `CONTACT_EMAIL`.
 
 ## 6. Tinjauan
 

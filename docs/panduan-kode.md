@@ -555,7 +555,7 @@ Komponen halaman **detail dokumen**:
 ## 8. Aplikasi mobile
 
 Aplikasi Expo ini memakai API yang sama dengan web, dan baru bisa **membaca**: masuk, dasbor,
-barang, pengingat, dan keluar. Tanpa pengaturan, aplikasi terhubung ke demo online. Cara
+barang, pengingat, dan keluar. Alamat server wajib diisi di `mobile/.env.local`. Cara
 mencobanya ada di [mobile.md](mobile.md).
 
 | File di `mobile/` | Fungsi |
@@ -603,7 +603,7 @@ mencobanya ada di [mobile.md](mobile.md).
 | File | Fungsi |
 |---|---|
 | `Caddyfile` | Aturan pintu masuk: `/api/v1` ke API, sisanya ke web, batas ukuran permintaan, token disamarkan di log |
-| `compose.prod.yaml` | Contoh susunan produksi dengan S3, Resend, ClamAV, dan database terkelola |
+| `compose.prod.yaml` | Susunan satu server: HTTPS, PostgreSQL, ClamAV, cadangan harian, dengan S3 dan Resend |
 | `compose.rehearsal.yaml` | Pengganti lokal untuk S3 dan Resend, dipakai saat gladi |
 
 ### 9.2 `infra/demo/`: demo online
@@ -651,6 +651,7 @@ Seluruh sistem dimasukkan ke satu container yang hanya bisa dibaca. Penjelasanny
 | `development.md` | Menjalankan tanpa Docker, konfigurasi, perintah tes |
 | `deployment.md` | Memasang ke server |
 | `demo.md` | Cara kerja demo online |
+| `rumah.md` | Memakai KeepSafe dari komputer sendiri lewat HTTPS |
 | `mobile.md` | Aplikasi mobile |
 | `openapi.yaml` | Kontrak resmi API |
 | `data-map.md` | Data apa disimpan di mana |

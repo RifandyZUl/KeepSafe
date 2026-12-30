@@ -72,9 +72,9 @@ dan status `available`.
 ### Rekonsiliasi
 
 `run_reconcile` berkala: `available` tanpa objek `clean/` → `failed`
-(`object_missing`); `scanning` macet > 15 menit tanpa job aktif → `failed`
+(`object_missing`), pulih saat objek ditemukan lagi; `scanning` macet > 15 menit tanpa job aktif → `failed`
 (`scan_unavailable`); `deleting` macet > 5 menit tanpa job aktif → daftar ulang;
-objek yatim > 60 menit dihapus; ekspor kedaluwarsa dibersihkan.
+objek `exports/` yatim > 60 menit dihapus, berkas pengguna hanya dilaporkan; ekspor kedaluwarsa dibersihkan.
 
 ## Alternatif yang dipertimbangkan
 

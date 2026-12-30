@@ -22,7 +22,7 @@
     <span class="grid h-12 w-12 place-items-center rounded-xl bg-brand-soft text-brand">
       <Icon name="check-circle" size={24} />
     </span>
-    <h1 class="mt-4 text-3xl">Kata sandi berhasil diubah</h1>
+    <h1 class="mt-4 text-3xl">Kata sandi tersimpan</h1>
     <p class="mt-3 leading-relaxed text-ink-soft">
       Semua sesi lama telah dicabut untuk melindungi akun Anda. Silakan masuk dengan kata sandi
       baru.
@@ -40,9 +40,10 @@
     <a class="btn btn-primary mt-6 w-full" href="/forgot-password">Minta tautan baru</a>
   {:else}
     <p class="eyebrow">Keamanan akun</p>
-    <h1 class="mt-2 text-3xl">Buat kata sandi baru</h1>
+    <h1 class="mt-2 text-3xl">Buat kata sandi</h1>
     <p class="mt-2 text-sm leading-relaxed text-ink-soft">
-      Setelah berhasil, seluruh sesi di semua perangkat akan dikeluarkan.
+      Setelah tersimpan, masuk dengan email Anda dan kata sandi ini. Jika sebelumnya sudah masuk,
+      semua perangkat akan dikeluarkan.
     </p>
 
     {#if message}

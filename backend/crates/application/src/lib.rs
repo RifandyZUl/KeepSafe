@@ -15,6 +15,7 @@ pub mod items;
 pub mod ports;
 pub mod privacy;
 pub mod reminders;
+pub mod two_factor;
 pub mod util;
 pub mod warranties;
 pub mod worker;

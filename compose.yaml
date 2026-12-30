@@ -3,10 +3,10 @@
 #   docker compose up --build
 #   open http://localhost:8088
 #
-# This file is a development / single-node reference. It uses the built-in
-# ClamAV scanner and local-disk storage; production requires private S3-compatible
-# storage, managed PostgreSQL, Resend, and HTTPS — see docs/deployment.md and
-# infra/deploy/compose.prod.yaml.
+# For development and for private use at home (docs/rumah.md): files stay on this
+# computer. Only this computer can open it unless KEEPSAFE_BIND says otherwise;
+# reach it from a phone through an HTTPS tunnel, not through plain HTTP on Wi-Fi.
+# On a rented server use infra/deploy/compose.prod.yaml instead.
 #
 # First start: ClamAV downloads its signature database, which can take a few
 # minutes. Uploads stay in `scanning` until the worker can scan them.
@@ -15,7 +15,7 @@ name: keepsafe
 
 services:
   postgres:
-    image: postgres:18-alpine
+    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
     restart: unless-stopped
     environment:
       POSTGRES_USER: keepsafe
@@ -33,7 +33,7 @@ services:
       retries: 20
 
   clamav:
-    image: clamav/clamav:stable
+    image: clamav/clamav:stable@sha256:46eb6eaa5c37f92e472b9347090a5bb09f6d2ed57a0fce36af0843ddea98eddd
     restart: unless-stopped
     volumes:
       - clamdb:/var/lib/clamav
@@ -57,12 +57,16 @@ services:
       EXPORT_TTL_HOURS: ${EXPORT_TTL_HOURS:-1}
       MAX_LOGIN_ATTEMPTS_PER_EMAIL: ${MAX_LOGIN_ATTEMPTS_PER_EMAIL:-10}
       MAX_LOGIN_ATTEMPTS_PER_IP: ${MAX_LOGIN_ATTEMPTS_PER_IP:-30}
+      ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-false}
       RUN_MIGRATIONS: "true"
       STORAGE_DRIVER: local
       STORAGE_LOCAL_PATH: /data/storage
       SCANNER_MODE: clamav
       CLAMAV_ADDR: clamav:3310
-      MAIL_DRIVER: file
+      # "resend" sends real mail; "file" writes it to the mail-data volume.
+      MAIL_DRIVER: ${MAIL_DRIVER:-file}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      MAIL_FROM: ${MAIL_FROM:-}
       MAIL_FILE_DIR: /data/mail
       HIBP_ENABLED: ${HIBP_ENABLED:-false}
       # Shared PostgreSQL-backed rate limiter (also exercises the production
@@ -99,9 +103,13 @@ services:
       STORAGE_LOCAL_PATH: /data/storage
       SCANNER_MODE: clamav
       CLAMAV_ADDR: clamav:3310
-      MAIL_DRIVER: file
+      # "resend" sends real mail; "file" writes it to the mail-data volume.
+      MAIL_DRIVER: ${MAIL_DRIVER:-file}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      MAIL_FROM: ${MAIL_FROM:-}
       MAIL_FILE_DIR: /data/mail
       RATE_LIMIT_DRIVER: ${RATE_LIMIT_DRIVER:-postgres}
+      ALERT_EMAIL: ${CONTACT_EMAIL:-}
       AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS:-90}
       EXPORT_METADATA_RETENTION_DAYS: ${EXPORT_METADATA_RETENTION_DAYS:-90}
       DELETION_REQUEST_RETENTION_DAYS: ${DELETION_REQUEST_RETENTION_DAYS:-365}
@@ -125,16 +133,18 @@ services:
       ORIGIN: ${PUBLIC_BASE_URL:-http://localhost:8088}
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8088}
       API_INTERNAL_URL: http://api:8080/api/v1
+      ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-false}
+      CONTACT_EMAIL: ${CONTACT_EMAIL:-}
       HOST: 0.0.0.0
       PORT: "3000"
     depends_on:
       - api
 
   caddy:
-    image: caddy:2-alpine
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     restart: unless-stopped
     ports:
-      - "${KEEPSAFE_PORT:-8088}:80"
+      - "${KEEPSAFE_BIND:-127.0.0.1}:${KEEPSAFE_PORT:-8088}:80"
     environment:
       SITE_ADDRESS: ":80"
       API_UPSTREAM: api:8080

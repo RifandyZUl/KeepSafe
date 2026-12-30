@@ -23,7 +23,7 @@
 | Hukum/privasi | Penilaian kewajiban notifikasi | _isi nama/penasihat_ |
 
 Satu orang boleh memegang beberapa peran, tetapi tanggung jawabnya harus
-ditulis. Kontak darurat: `keamanan@keepsafe.example` (placeholder).
+ditulis. Kontak darurat: alamat di `CONTACT_EMAIL`.
 
 ## 3. Tingkat keparahan
 

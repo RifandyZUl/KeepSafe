@@ -20,6 +20,10 @@ pub struct AppConfig {
     pub upload_max_bytes: u64,
     pub storage_quota_bytes: u64,
     pub export_ttl_hours: i64,
+    /// `false` closes sign-up; existing accounts keep working.
+    pub allow_registration: bool,
+    /// Where the worker reports problems; `None` keeps them in the logs only.
+    pub alert_email: Option<String>,
     pub max_login_attempts_per_email: u32,
     pub max_login_attempts_per_ip: u32,
     /// Retention windows enforced by the worker's cleanup job.

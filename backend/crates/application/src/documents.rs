@@ -24,7 +24,7 @@ use crate::dto::{
     LinkedWarrantyView, Page, UpdateDocumentInput,
 };
 use crate::error::AppError;
-use crate::util::{clamp_limit, clean_optional, sha256_bytes};
+use crate::util::{clamp_limit, clean_optional, ensure_room, sha256_bytes};
 
 const IDEMPOTENCY_ENDPOINT: &str = "POST /documents";
 const IDEMPOTENCY_TTL_HOURS: i64 = 24;
@@ -352,6 +352,12 @@ pub async fn begin_upload(
         }
     }
 
+    ensure_room(
+        &mut *tx,
+        "SELECT count(*) FROM documents WHERE owner_user_id = $1",
+        owner_user_id,
+    )
+    .await?;
     let file_id = Uuid::new_v4();
     let object_key = format!("clean/{file_id}");
     let quarantine_key = format!("quarantine/{file_id}");
@@ -680,7 +686,40 @@ async fn ensure_quota_tx(
     Ok(())
 }
 
-/// Accept the raw bytes of a previously reserved document.
+fn ensure_uploadable(status: &str) -> Result<(), AppError> {
+    if matches!(status, "pending_upload" | "failed") {
+        return Ok(());
+    }
+    Err(AppError::conflict(
+        "invalid_state",
+        "Berkas untuk dokumen ini tidak dapat diunggah pada status saat ini.",
+    ))
+}
+
+/// Refuse an upload before its body is read into memory. `upload_content`
+/// checks the document again under a row lock.
+pub async fn authorize_upload(
+    services: &Services,
+    auth: &AuthContext,
+    document_id: Uuid,
+) -> Result<(), AppError> {
+    services
+        .enforce_rate_limit("upload:user", &auth.user_id.to_string())
+        .await?;
+    let status: Option<String> = sqlx::query_scalar(
+        "SELECT f.status \
+         FROM documents d JOIN file_objects f ON f.id = d.file_id AND f.owner_user_id = d.owner_user_id \
+         WHERE d.id = $1 AND d.owner_user_id = $2 AND d.deleted_at IS NULL AND f.deleted_at IS NULL",
+    )
+    .bind(document_id)
+    .bind(auth.user_id)
+    .fetch_optional(&services.pool)
+    .await?;
+    ensure_uploadable(&status.ok_or_else(AppError::not_found)?)
+}
+
+/// Accept the raw bytes of a previously reserved document. Call
+/// `authorize_upload` first.
 ///
 /// The body size is enforced by the HTTP layer while reading; this function
 /// re-checks it against configuration and the database limit. Content type is
@@ -694,9 +733,6 @@ pub async fn upload_content(
     bytes: Bytes,
     request_id: &str,
 ) -> Result<DocumentStatusView, AppError> {
-    services
-        .enforce_rate_limit("upload:user", &auth.user_id.to_string())
-        .await?;
     let max_bytes = services.config.upload_max_bytes.min(MAX_FILE_BYTES);
     if bytes.is_empty() {
         return Err(AppError::bad_request("Berkas kosong tidak dapat diunggah."));
@@ -722,12 +758,7 @@ pub async fn upload_content(
     let Some((file_id, status, quarantine_key)) = row else {
         return Err(AppError::not_found());
     };
-    if !matches!(status.as_str(), "pending_upload" | "failed") {
-        return Err(AppError::conflict(
-            "invalid_state",
-            "Berkas untuk dokumen ini tidak dapat diunggah pada status saat ini.",
-        ));
-    }
+    ensure_uploadable(&status)?;
 
     let Some(content_type) = detect_content_type(&bytes) else {
         sqlx::query(

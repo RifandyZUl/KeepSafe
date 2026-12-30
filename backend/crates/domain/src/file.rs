@@ -1,6 +1,9 @@
 //! File upload rules: allowlist, magic-byte detection, structural checks,
 //! filename sanitization, and the file lifecycle state machine.
 
+use std::io::Read;
+
+use flate2::read::ZlibDecoder;
 use serde::{Deserialize, Serialize};
 
 /// 15 MiB, matching the database CHECK constraint.
@@ -102,7 +105,8 @@ pub fn can_transition(from: FileStatus, to: FileStatus) -> bool {
         (PendingUpload, Quarantined | Scanning | Rejected | Deleting)
             | (Quarantined, Scanning | Rejected | Deleting)
             | (Scanning, Available | Rejected | Failed | Deleting)
-            | (Failed, Scanning | Deleting)
+            // `Available` again only when a missing clean object is found again.
+            | (Failed, Scanning | Available | Deleting)
             | (Available, Deleting | Failed)
             | (Rejected, Deleting)
             | (Deleting, Deleted)
@@ -134,10 +138,8 @@ pub enum BuiltinVerdict {
 const EICAR_MARKER: &[u8] = b"EICAR-STANDARD-ANTIVIRUS-TEST-FILE";
 const PDF_ACTIVE_TOKENS: &[&[u8]] = &[
     b"/JavaScript",
-    b"/JS",
     b"/Launch",
     b"/EmbeddedFile",
-    b"/OpenAction",
     b"/RichMedia",
     b"/XFA",
 ];
@@ -147,6 +149,69 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
         && haystack
             .windows(needle.len())
             .any(|window| window == needle)
+}
+
+/// `/JS` counts only when a script follows it: a string, a stream or a reference.
+/// The three bytes alone turn up by chance in most large compressed PDFs.
+fn contains_pdf_script(bytes: &[u8]) -> bool {
+    bytes.windows(3).enumerate().any(|(index, window)| {
+        if window != b"/JS" {
+            return false;
+        }
+        let rest = &bytes[index + 3..];
+        let value = rest.trim_ascii_start();
+        match value.first() {
+            Some(b'(' | b'<') => true,
+            Some(b'0'..=b'9') => value.len() < rest.len(),
+            _ => false,
+        }
+    })
+}
+
+fn has_active_content(bytes: &[u8]) -> bool {
+    // `/J#61vaScript` is the same name as `/JavaScript`.
+    let bytes = &decode_name_escapes(bytes);
+    PDF_ACTIVE_TOKENS.iter().any(|token| contains(bytes, token)) || contains_pdf_script(bytes)
+}
+
+fn decode_name_escapes(bytes: &[u8]) -> Vec<u8> {
+    let hex = |byte: &u8| (*byte as char).to_digit(16);
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut rest = bytes;
+    while let Some((&first, tail)) = rest.split_first() {
+        if first == b'#'
+            && let [high, low, after @ ..] = tail
+            && let (Some(high), Some(low)) = (hex(high), hex(low))
+        {
+            out.push((high * 16 + low) as u8);
+            rest = after;
+        } else {
+            out.push(first);
+            rest = tail;
+        }
+    }
+    out
+}
+
+/// PDF 1.5+ may pack its objects into compressed "object streams"; return their text.
+///
+/// shortcut: encrypted PDFs cannot be read here, ClamAV is the only check on them;
+/// refuse them if that ever stops being enough.
+fn object_streams(bytes: &[u8]) -> impl Iterator<Item = Vec<u8>> {
+    // Shared by all streams, so a decompression bomb costs at most this much.
+    let mut budget: u64 = 64 * 1024 * 1024;
+    let mut rest = bytes;
+    std::iter::from_fn(move || {
+        let object = rest.windows(7).position(|w| w == b"/ObjStm")?;
+        rest = &rest[object + 7..];
+        let start = rest.windows(6).position(|w| w == b"stream")?;
+        let data = rest[start + 6..].trim_ascii_start();
+        let mut text = Vec::new();
+        // A damaged end still leaves everything before it in `text`.
+        let _ = ZlibDecoder::new(data).take(budget).read_to_end(&mut text);
+        budget -= text.len() as u64;
+        Some(text)
+    })
 }
 
 /// Structural validation used by the local scanner and as a first gate before
@@ -165,10 +230,10 @@ pub fn validate_structure(content_type: &str, bytes: &[u8]) -> Result<(), &'stat
             }
             // Active content is rejected rather than rendered. KeepSafe never
             // previews PDFs inline, and ClamAV remains the production gate.
-            for token in PDF_ACTIVE_TOKENS {
-                if contains(bytes, token) {
-                    return Err("pdf_active_content");
-                }
+            // `/OpenAction` is fine: ordinary generators use it to set the zoom,
+            // and the dangerous actions it could start are listed by name.
+            if has_active_content(bytes) || object_streams(bytes).any(|s| has_active_content(&s)) {
+                return Err("pdf_active_content");
             }
             Ok(())
         }
@@ -176,11 +241,12 @@ pub fn validate_structure(content_type: &str, bytes: &[u8]) -> Result<(), &'stat
             if bytes.len() < 32 || !bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
                 return Err("jpeg_header_invalid");
             }
-            if !bytes.ends_with(&[0xFF, 0xD9]) {
-                return Err("jpeg_trailer_missing");
-            }
-            if !contains(bytes, &[0xFF, 0xDA]) {
+            let Some(scan) = bytes.windows(2).position(|pair| pair == [0xFF, 0xDA]) else {
                 return Err("jpeg_scan_missing");
+            };
+            // Phones append their own data (motion photo, depth map) after the image.
+            if !contains(&bytes[scan..], &[0xFF, 0xD9]) {
+                return Err("jpeg_trailer_missing");
             }
             Ok(())
         }
@@ -362,6 +428,56 @@ mod tests {
             validate_structure(PDF_CONTENT_TYPE, b"%PDF-1.7\nshort"),
             Err("pdf_header_invalid")
         );
+    }
+
+    #[test]
+    fn ordinary_receipts_are_not_mistaken_for_active_content() {
+        let with = |extra: &[u8]| {
+            let mut pdf = minimal_pdf();
+            pdf.extend_from_slice(extra);
+            pdf.extend_from_slice(b"\n%%EOF\n");
+            validate_structure(PDF_CONTENT_TYPE, &pdf)
+        };
+        assert!(with(b"stream \x9c/JS\x81\x02 endstream").is_ok());
+        assert!(with(b"/OpenAction [3 0 R /FitH null]").is_ok());
+        for script in [&b"/JS(app.alert(1))"[..], b"/JS 12 0 R", b"/JS\n<61>"] {
+            assert_eq!(with(script), Err("pdf_active_content"));
+        }
+    }
+
+    #[test]
+    fn active_content_is_found_inside_compressed_objects_and_escaped_names() {
+        let packed = |content: &[u8]| {
+            let mut encoder =
+                flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+            std::io::Write::write_all(&mut encoder, content).expect("compress");
+            let mut pdf = minimal_pdf();
+            pdf.extend_from_slice(b"\n5 0 obj << /Type /ObjStm /Filter /FlateDecode >> stream\r\n");
+            pdf.extend_from_slice(&encoder.finish().expect("compress"));
+            pdf.extend_from_slice(b"\nendstream\n%%EOF\n");
+            validate_structure(PDF_CONTENT_TYPE, &pdf)
+        };
+        assert!(packed(b"1 0 << /Type /Page >>").is_ok());
+        assert_eq!(
+            packed(b"1 0 << /S /JavaScript /JS (app.alert(1)) >>"),
+            Err("pdf_active_content")
+        );
+        assert_eq!(packed(b"<< /S /L#61unch >>"), Err("pdf_active_content"));
+    }
+
+    #[test]
+    fn jpeg_may_carry_phone_data_after_the_image_but_must_be_complete() {
+        let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xE0];
+        jpeg.extend([0; 32]);
+        jpeg.extend([0xFF, 0xDA, 1, 2, 3]);
+        assert_eq!(
+            validate_structure(JPEG_CONTENT_TYPE, &jpeg),
+            Err("jpeg_trailer_missing")
+        );
+        jpeg.extend([0xFF, 0xD9]);
+        assert!(validate_structure(JPEG_CONTENT_TYPE, &jpeg).is_ok());
+        jpeg.extend(b"MotionPhoto_Data");
+        assert!(validate_structure(JPEG_CONTENT_TYPE, &jpeg).is_ok());
     }
 
     #[test]

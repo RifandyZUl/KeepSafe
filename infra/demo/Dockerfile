@@ -6,7 +6,7 @@
 #
 #   docker build -f infra/demo/Dockerfile -t keepsafe-demo .
 
-FROM rust:1.100-slim-bookworm AS backend
+FROM rust:1.100-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a AS backend
 WORKDIR /src
 COPY backend/Cargo.toml backend/Cargo.lock ./
 COPY backend/crates ./crates
@@ -14,16 +14,16 @@ COPY backend/apps ./apps
 COPY backend/migrations ./migrations
 RUN cargo build --release --locked -p keepsafe-api -p keepsafe-worker
 
-FROM node:26-bookworm-slim AS web
+FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS web
 WORKDIR /app
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY frontend ./
 RUN npm run build
 
-FROM caddy:2-alpine AS caddy
+FROM caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 AS caddy
 
-FROM postgres:18-bookworm
+FROM postgres:18-bookworm@sha256:d010eedf02d9fddccef1645e12d6ea4154b2b412606e130bc2149740613fcbc0
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates libatomic1 libstdc++6 \
     && rm -rf /var/lib/apt/lists/* \

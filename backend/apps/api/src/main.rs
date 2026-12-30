@@ -5,15 +5,46 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use keepsafe_api::{AppState, router};
+use keepsafe_application::{Services, auth, two_factor};
 use keepsafe_infra::settings::Settings;
 use tokio::net::TcpListener;
 
+/// Commands for the person who runs the server, instead of starting the API.
+async fn operator_command(services: &Services, args: &[String]) -> Result<(), String> {
+    match args {
+        [command, email] if command == "invite" => {
+            let link = auth::invite(services, email).await.map_err(|error| {
+                match error.fields.first() {
+                    Some(issue) => issue.message.clone(),
+                    None => error.message,
+                }
+            })?;
+            println!(
+                "Kirim tautan ini langsung ke pemilik {email} (berlaku 3 hari, sekali pakai):\n{link}"
+            );
+            Ok(())
+        }
+        [command, email] if command == "reset-2fa" => {
+            if !two_factor::reset_by_operator(services, email)
+                .await
+                .map_err(|error| error.message)?
+            {
+                return Err(format!("tidak ada akun {email}"));
+            }
+            println!("Verifikasi dua langkah untuk {email} sudah dimatikan.");
+            Ok(())
+        }
+        _ => Err("perintah: keepsafe-api [invite <email> | reset-2fa <email>]".to_string()),
+    }
+}
+
 async fn run() -> Result<(), String> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
     let _ = dotenvy::dotenv();
     let settings = Settings::from_env()?;
     keepsafe_infra::observability::init_tracing("keepsafe-api", &settings.app_env);
 
-    if settings.run_migrations {
+    if settings.run_migrations && args.is_empty() {
         let migration_pool = keepsafe_infra::db::connect(&settings.database_url, 2)
             .await
             .map_err(|_| "gagal terhubung ke basis data untuk migrasi".to_string())?;
@@ -26,6 +57,9 @@ async fn run() -> Result<(), String> {
         .await
         .map_err(|_| "gagal terhubung ke basis data".to_string())?;
     let services = settings.build_services(pool).await?;
+    if !args.is_empty() {
+        return operator_command(&services, &args).await;
+    }
     let bind_addr = settings.bind_addr;
     let background = services.background.clone();
     let state = AppState::from_settings(&settings, services);

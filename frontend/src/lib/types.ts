@@ -15,6 +15,7 @@ export interface UserView {
   email_verified_at: string | null;
   last_login_at: string | null;
   created_at: string;
+  two_factor: boolean;
 }
 
 export interface SessionView {

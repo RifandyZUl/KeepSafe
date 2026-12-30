@@ -113,7 +113,7 @@ for (const path of ['/legal/privacy', '/legal/terms', '/login', '/register', '/f
   const html = await res.text();
   check(`GET ${path} 200`, res.status === 200, String(res.status));
   if (path === '/legal/privacy') {
-    check('privacy draft mentions placeholder', html.includes('placeholder'));
+    check('privacy page says who runs it', html.includes('dijalankan oleh perorangan'));
     check('privacy noindex header', (res.headers.get('x-robots-tag') || '').includes('noindex') === false);
   }
   if (path === '/login') check('login page noindex header', (res.headers.get('x-robots-tag') || '').includes('noindex'));

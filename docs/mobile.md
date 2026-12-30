@@ -19,21 +19,20 @@ Mengubah atau menghapus data dan membuat akun dilakukan di web. Notifikasi ponse
 3. Hubungkan ponsel ke Wi-Fi yang sama, lalu pindai kode QR: dengan Expo Go di Android, dengan
    aplikasi Kamera di iPhone.
 
-Tanpa pengaturan, aplikasi memakai [demo online](demo.md) dan akun demo sudah terisi. Demo
-hanya bisa dilihat, jadi menyimpan barang atau foto di sana akan ditolak.
+## Alamat server
 
-## Memakai data sendiri
-
-Salin `mobile/.env.example` menjadi `mobile/.env.local`, isi alamat komputer Anda di jaringan
-Wi-Fi (lihat `ipconfig`), lalu jalankan ulang `npm start`. KeepSafe harus sedang menyala.
+Salin `mobile/.env.example` menjadi `mobile/.env.local`, isi alamat `https://` KeepSafe Anda
+(lihat [rumah.md](rumah.md) atau [server.md](server.md)), lalu jalankan ulang `npm start`. Tanpa
+alamat ini aplikasi tidak bisa dipakai masuk.
 
 Alamat `http://` hanya untuk mencoba di jaringan rumah, karena kata sandi dan token terkirim
-tanpa enkripsi. Untuk pemakaian di luar rumah, server harus memakai HTTPS.
+tanpa enkripsi. Untuk itu port harus dibuka dulu dengan `KEEPSAFE_BIND=0.0.0.0`.
 
 ## Cara kerja
 
 - **Login** lewat `POST /api/v1/auth/token`, yang mengembalikan token sesi. Token disimpan di
   Keychain (iOS) atau Keystore (Android) dan dikirim sebagai `Authorization: Bearer`.
+- **Verifikasi dua langkah** diminta saat masuk bila aktif. Menyalakannya dilakukan di web.
 - **CSRF** tidak berlaku untuk token, karena browser tidak pernah menyertakannya sendiri.
   Permintaan yang membawa cookie tetap diperiksa, walaupun juga membawa token.
 - **Umur sesi** sama dengan web: berakhir setelah 30 menit tidak dipakai, paling lama 24 jam.

@@ -9,6 +9,7 @@
   const deleted = $derived(data.deleted);
   const message = $derived(form && 'message' in form ? form.message : '');
   const code = $derived(form && 'code' in form ? form.code : '');
+  const asksCode = $derived(code.startsWith('totp_'));
   const fields = $derived(form && 'fields' in form ? (form.fields as Record<string, string>) : {});
   // null, bukan '': string kosong menghapus isian yang diketik sebelum hidrasi.
   const emailValue = $derived(form && 'email' in form && form.email ? form.email : (data.demo?.email ?? null));
@@ -39,12 +40,16 @@
   {/if}
 
   {#if message}
-    <div class="alert alert-error mt-5" role="alert">
+    <div class={['alert mt-5', code === 'totp_required' ? 'alert-info' : 'alert-error']} role="alert">
       {message}
       {#if code === 'email_not_verified'}
         <span class="mt-1 block">
-          Belum menerima tautan verifikasi? Daftar ulang dengan email dan kata sandi yang sama untuk
-          mendapatkan tautan baru di <a class="font-semibold underline" href="/register">halaman pendaftaran</a>.
+          {#if data.canRegister}
+            Belum menerima tautan verifikasi? Daftar ulang dengan email dan kata sandi yang sama untuk
+            mendapatkan tautan baru di <a class="font-semibold underline" href="/register">halaman pendaftaran</a>.
+          {:else}
+            Minta tautan undangan baru kepada pengelola.
+          {/if}
         </span>
       {/if}
       {#if code === 'rate_limited'}
@@ -104,6 +109,24 @@
         <p class="field-error" id="password-error">{fields.password}</p>
       {/if}
     </div>
+    {#if asksCode}
+      <div>
+        <label class="label" for="code">Kode 6 angka</label>
+        <!-- svelte-ignore a11y_autofocus -->
+        <input
+          class="input"
+          id="code"
+          name="code"
+          inputmode="numeric"
+          autocomplete="one-time-code"
+          maxlength="7"
+          required
+          autofocus
+          aria-describedby="code-hint"
+        />
+        <p class="hint mt-1.5" id="code-hint">Buka aplikasi autentikator di ponsel Anda.</p>
+      </div>
+    {/if}
     <button class="btn btn-primary mt-1 w-full" type="submit" disabled={submitting}>
       {#if submitting}
         <Icon name="loader" size={17} class="animate-spin" /> Memeriksa…
@@ -114,6 +137,10 @@
   </form>
 
   <p class="mt-6 text-center text-sm text-ink-soft">
-    Belum punya akun? <a class="link font-semibold" href="/register">Daftar sekarang</a>
+    {#if data.canRegister}
+      Belum punya akun? <a class="link font-semibold" href="/register">Daftar sekarang</a>
+    {:else}
+      Belum punya akun? Minta tautan undangan kepada pengelola.
+    {/if}
   </p>
 </div>

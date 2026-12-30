@@ -3,7 +3,7 @@
 # KeepSafe web (SvelteKit, adapter-node) image. Build:
 #   docker build -t keepsafe-web frontend
 
-FROM node:26-slim AS builder
+FROM node:26-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS builder
 WORKDIR /app
 
 COPY package.json package-lock.json ./
@@ -13,7 +13,7 @@ COPY . .
 # adapter-node output is self-contained under ./build.
 RUN npm run build
 
-FROM node:26-slim AS runner
+FROM node:26-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS runner
 
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \

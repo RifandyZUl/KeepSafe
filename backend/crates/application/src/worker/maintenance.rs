@@ -34,6 +34,9 @@ pub struct ReconcileReport {
     pub files_marked_missing: u64,
     pub scans_marked_failed: u64,
     pub deletions_requeued: u64,
+    pub files_recovered: u64,
+    /// User files in storage that no database row knows; never deleted here.
+    pub unknown_files: u64,
     pub orphans_deleted: u64,
 }
 
@@ -122,6 +125,18 @@ pub async fn run_reconcile(services: &Services) -> Result<ReconcileReport, AppEr
         }
     }
 
+    // Undo that mark when the object is back, for example after correcting S3_BUCKET.
+    let present: Vec<&str> = clean_keys.iter().copied().collect();
+    report.files_recovered = sqlx::query(
+        "UPDATE file_objects SET status = 'available', scan_result = 'clean', updated_at = now() \
+         WHERE status = 'failed' AND scan_result = 'object_missing' AND deleted_at IS NULL \
+           AND object_key = ANY($1)",
+    )
+    .bind(&present)
+    .execute(&services.pool)
+    .await?
+    .rows_affected();
+
     // 2. Stale scanning rows with no pending scan job -> terminal failed.
     let stale_scans: Vec<Uuid> = sqlx::query_scalar(
         "SELECT f.id FROM file_objects f \
@@ -168,15 +183,11 @@ pub async fn run_reconcile(services: &Services) -> Result<ReconcileReport, AppEr
         report.deletions_requeued += 1;
     }
 
-    // 4. Delete unreferenced objects older than the grace period.
-    let referenced_clean: HashSet<String> =
-        sqlx::query_scalar("SELECT object_key FROM file_objects")
-            .fetch_all(&services.pool)
-            .await?
-            .into_iter()
-            .collect();
-    let referenced_quarantine: HashSet<String> =
-        sqlx::query_scalar("SELECT quarantine_key FROM file_objects")
+    // 4. Unreferenced objects. Only exports are removed: they can be made again.
+    // User files are only reported, because after restoring an older database, or
+    // with the wrong bucket configured, every newer file looks unreferenced.
+    let referenced_files: HashSet<String> =
+        sqlx::query_scalar("SELECT unnest(ARRAY[object_key, quarantine_key]) FROM file_objects")
             .fetch_all(&services.pool)
             .await?
             .into_iter()
@@ -190,22 +201,11 @@ pub async fn run_reconcile(services: &Services) -> Result<ReconcileReport, AppEr
     let cutoff = Utc::now() - Duration::minutes(ORPHAN_GRACE_MINUTES);
     let is_old =
         |last_modified: Option<DateTime<Utc>>| last_modified.is_none_or(|time| time < cutoff);
-    for object in clean_objects {
-        if !referenced_clean.contains(&object.key)
-            && is_old(object.last_modified)
-            && services.storage.delete(&object.key).await.is_ok()
-        {
-            report.orphans_deleted += 1;
-        }
-    }
-    for object in quarantine_objects {
-        if !referenced_quarantine.contains(&object.key)
-            && is_old(object.last_modified)
-            && services.storage.delete(&object.key).await.is_ok()
-        {
-            report.orphans_deleted += 1;
-        }
-    }
+    report.unknown_files = clean_objects
+        .iter()
+        .chain(&quarantine_objects)
+        .filter(|object| !referenced_files.contains(&object.key) && is_old(object.last_modified))
+        .count() as u64;
     for object in export_objects {
         if !referenced_exports.contains(&object.key)
             && is_old(object.last_modified)

@@ -150,7 +150,8 @@ fn forwarded_ip(headers: &HeaderMap, hops: usize) -> Option<IpAddr> {
         return None;
     }
     // The entry appended by the nearest trusted proxy is `hops` from the end.
-    let index = entries.len().saturating_sub(hops);
+    // Fewer entries than proxies means the first ones were written by the visitor.
+    let index = entries.len().checked_sub(hops)?;
     entries
         .get(index)
         .and_then(|value| value.parse::<IpAddr>().ok())
@@ -176,11 +177,8 @@ mod tests {
             forwarded_ip(&headers, 2),
             Some("203.0.113.9".parse().expect("ip"))
         );
-        // More hops than entries never wraps to an untrusted value.
-        assert_eq!(
-            forwarded_ip(&headers, 5),
-            Some("203.0.113.9".parse().expect("ip"))
-        );
+        // More hops than entries: every entry could be the visitor's own text.
+        assert_eq!(forwarded_ip(&headers, 5), None);
     }
 
     #[test]

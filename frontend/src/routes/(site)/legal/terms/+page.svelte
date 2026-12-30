@@ -1,5 +1,7 @@
 <script lang="ts">
   import Icon from '#lib/components/Icon.svelte';
+
+  let { data } = $props();
 </script>
 
 <svelte:head>
@@ -15,14 +17,14 @@
     <p class="eyebrow">Legal</p>
     <h1 class="mt-3 text-4xl sm:text-5xl">Ketentuan Penggunaan</h1>
     <p class="mt-3 text-sm text-ink-faint">
-      Versi <span class="font-semibold">1.0-draf-beta</span> · Berlaku sejak 17 Desember 2026 · Draf
-      pratinjau, belum ditinjau penasihat hukum
+      Versi <span class="font-semibold">1.1</span> · Berlaku sejak 30 Desember 2026 · Untuk pemakaian
+      pribadi, belum ditinjau penasihat hukum
     </p>
     <div class="alert alert-warn mt-6 flex items-start gap-2.5">
       <Icon name="alert-triangle" size={18} class="mt-0.5 shrink-0" />
       <p>
-        Dokumen ini adalah draf beta. Ketentuan yang mengikat secara hukum akan ditetapkan
-        penyelenggara bersama penasihat hukum sebelum pendaftaran publik dibuka.
+        KeepSafe ini dijalankan secara pribadi untuk pengelola dan orang terdekatnya, tanpa biaya.
+        Akun dibuat lewat undangan pengelola.
       </p>
     </div>
   </header>
@@ -76,7 +78,7 @@
 
     <h2>6. Ketersediaan layanan</h2>
     <p>
-      Layanan disediakan “sebagaimana adanya” dan “sebagaimana tersedia” selama masa beta.
+      Layanan disediakan “sebagaimana adanya” dan “sebagaimana tersedia”.
       Kami tidak menjanjikan ketersediaan tanpa gangguan, target waktu layanan (SLA), atau
       dukungan 24/7. Pemeliharaan, kegagalan vendor, atau gangguan keamanan dapat membuat
       layanan tidak tersedia sementara.
@@ -130,8 +132,7 @@
 
     <h2>12. Kontak</h2>
     <p>
-      Pertanyaan tentang ketentuan ini: <strong>privasi@keepsafe.example</strong> (placeholder
-      selama beta).
+      Pertanyaan tentang ketentuan ini: <strong>{data.contactEmail}</strong>.
     </p>
   </div>
 </article>

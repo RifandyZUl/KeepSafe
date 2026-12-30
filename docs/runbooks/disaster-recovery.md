@@ -6,6 +6,8 @@
 > dan volume di satu host. Target baru sah setelah latihan terhadap backup
 > penyedia/PITR dan off-site. Tidak ada jaminan HA atau SLA.
 
+Perintah cadangan dan pemulihan untuk satu server ada di [server.md](../server.md).
+
 ## 1. Ruang lingkup
 
 Mencakup kehilangan/kerusakan:
@@ -53,13 +55,14 @@ dihapus oleh kredensial aplikasi.
    dan tidak ada transaksi menggantung.
 6. Arahkan `DATABASE_URL` ke instance pulih.
 7. Jalankan rekonsiliasi: `run_reconcile` (lewat worker atau pemicu manual)
-   untuk menandai berkas hilang/macet dan menghapus objek yatim.
+   untuk menandai berkas hilang/macet. Berkas pengguna yang tidak dikenal hanya
+   dilaporkan (`unknown_files`), tidak dihapus.
 8. Uji login, unggah, unduh, ekspor, hapus dengan akun uji.
 9. Buka trafik dan pantau.
 
 ### 4.2 Object storage rusak/hilang
 
-1. Hentikan worker (agar tidak menghapus objek yatim saat pemulihan).
+1. Hentikan worker.
 2. Pulihkan bucket/objek dari backup/versioning ke bucket baru.
 3. Pastikan bucket privat dan kredensial baru.
 4. Bandingkan kunci objek dengan `file_objects`:

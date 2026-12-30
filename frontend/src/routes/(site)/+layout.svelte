@@ -4,7 +4,7 @@
   import NavBar from '#lib/components/NavBar.svelte';
   import ThemeToggle from '#lib/components/ThemeToggle.svelte';
 
-  let { children } = $props();
+  let { children, data } = $props();
   const year = new Date().getFullYear();
 </script>
 
@@ -22,7 +22,9 @@
     <div class="flex items-center gap-0.5 sm:gap-2">
       <ThemeToggle />
       <a href="/login" class="btn btn-ghost btn-sm px-2 sm:px-3">Masuk</a>
-      <a href="/register" class="btn btn-primary btn-sm">Daftar</a>
+      {#if data.canRegister}
+        <a href="/register" class="btn btn-primary btn-sm">Daftar</a>
+      {/if}
     </div>
   </NavBar>
 
@@ -39,8 +41,7 @@
           prinsip minimisasi data: simpan yang perlu, jangan yang berisiko.
         </p>
         <p class="mt-3 text-xs text-ink-faint">
-          Versi pratinjau beta. Kebijakan dan ketentuan di situs ini masih berupa draf yang
-          perlu ditinjau sebelum peluncuran publik.
+          Dipakai pribadi oleh pengelola dan orang terdekatnya, bukan layanan untuk umum.
         </p>
       </div>
       <div>
@@ -48,7 +49,9 @@
         <ul class="mt-3 grid gap-2 text-sm">
           <li><a class="link" href="/#cara-kerja">Cara kerja</a></li>
           <li><a class="link" href="/#keamanan">Keamanan &amp; privasi</a></li>
-          <li><a class="link" href="/register">Buat akun</a></li>
+          {#if data.canRegister}
+            <li><a class="link" href="/register">Buat akun</a></li>
+          {/if}
           <li><a class="link" href="/login">Masuk</a></li>
         </ul>
       </div>
@@ -60,7 +63,7 @@
           <li>
             <span class="inline-flex items-center gap-1.5 text-ink-soft">
               <Icon name="shield" size={14} />
-              Laporan keamanan: <span class="font-mono text-[0.8rem]">keamanan@keepsafe.example</span>
+              Laporan keamanan: <span class="font-mono text-[0.8rem]">{data.contactEmail}</span>
             </span>
           </li>
         </ul>
@@ -70,8 +73,7 @@
       <div
         class="mx-auto flex w-full max-w-6xl flex-col gap-1 px-4 py-4 text-xs text-ink-faint sm:flex-row sm:items-center sm:justify-between sm:px-6"
       >
-        <p>© {year} KeepSafe. Pratinjau beta — bukan layanan siaga 24/7.</p>
-        <p>Alamat email kontak di atas adalah placeholder yang wajib diganti sebelum rilis publik.</p>
+        <p>© {year} KeepSafe. Arsip pribadi, bukan layanan siaga 24/7.</p>
       </div>
     </div>
   </footer>

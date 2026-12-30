@@ -82,8 +82,18 @@ pub(super) async fn handle_scan(services: &Services, file_id: Uuid) -> Result<()
                 )
                 .await;
             } else {
-                // The file was deleted or otherwise moved while scanning.
-                let _ = services.storage.delete(&clean_key).await;
+                // Deleted while scanning: remove the copy. If another worker finished
+                // the same scan first, that copy is the user's file and must stay.
+                let deleted: Option<bool> = sqlx::query_scalar(
+                    "SELECT status IN ('deleting', 'deleted') FROM file_objects WHERE id = $1",
+                )
+                .bind(file_id)
+                .fetch_optional(&services.pool)
+                .await
+                .map_err(|_| JobError::Retry("database_unavailable"))?;
+                if deleted.unwrap_or(true) {
+                    let _ = services.storage.delete(&clean_key).await;
+                }
             }
             Ok(())
         }

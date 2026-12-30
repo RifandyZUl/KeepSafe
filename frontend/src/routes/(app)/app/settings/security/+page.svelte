@@ -4,6 +4,7 @@
   import { api, failureMessage, type ApiFailure } from '#lib/api';
   import { formatDateTime } from '#lib/format';
   import { newPasswordErrors } from '#lib/password';
+  import TwoFactor from './TwoFactor.svelte';
   import type { PageData } from './$types';
 
   let { data }: { data: PageData } = $props();
@@ -236,6 +237,14 @@
     </div>
   </form>
 </section>
+
+<TwoFactor
+  enabled={data.user.two_factor}
+  onoutcome={(outcome) => {
+    notice = outcome.notice ?? '';
+    errorText = outcome.error ?? '';
+  }}
+/>
 
 <!-- Sessions -->
 <section class="card mt-5 p-5 sm:p-6" aria-labelledby="sesi-aktif">

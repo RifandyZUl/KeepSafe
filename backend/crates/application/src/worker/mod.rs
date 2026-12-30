@@ -7,6 +7,7 @@
 mod account;
 mod export;
 mod files;
+pub(crate) mod mail;
 mod maintenance;
 mod reminders;
 mod scan;
@@ -23,6 +24,7 @@ use export::{export_temp_path, handle_export};
 use files::handle_file_delete;
 use scan::handle_scan;
 
+pub use mail::raise_alert;
 pub use maintenance::{
     ReconcileReport, RetentionReport, run_logical_maintenance, run_reconcile, run_retention,
 };
@@ -53,7 +55,7 @@ struct OutboxEvent {
 }
 
 #[derive(Debug)]
-enum JobError {
+pub(crate) enum JobError {
     Retry(&'static str),
     Permanent(&'static str),
 }
@@ -171,6 +173,15 @@ async fn dispatch_event(services: &Services, event: &OutboxEvent) -> Result<(), 
             let user_id = payload_uuid(event, "user_id")?;
             handle_account_delete(services, deletion_request_id, user_id).await
         }
+        "mail.verify_email" => {
+            let user_id = payload_uuid(event, "user_id")?;
+            mail::deliver(services, user_id, mail::AccountMail::Verify).await
+        }
+        "mail.password_reset" => {
+            let user_id = payload_uuid(event, "user_id")?;
+            mail::deliver(services, user_id, mail::AccountMail::Reset).await
+        }
+        "mail.alert" => mail::deliver_alert(services, &event.payload.0).await,
         _ => Err(JobError::Permanent("unknown_event_type")),
     }
 }

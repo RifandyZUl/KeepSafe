@@ -23,6 +23,8 @@ jobs:
       # Nama volume menjadi keepsafe_mail-data / keepsafe_storage-data agar
       # sama dengan yang dirujuk scripts (lihat compose.yaml).
       COMPOSE_PROJECT_NAME: keepsafe
+      # Smoke dan E2E mendaftarkan akun uji sendiri.
+      ALLOW_REGISTRATION: "true"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1

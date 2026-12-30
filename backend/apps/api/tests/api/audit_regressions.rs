@@ -1,13 +1,18 @@
-//! Attacks found by the December 2026 security audit; each must keep failing.
+//! Attacks and data-loss cases found by the December 2026 security audit and
+//! threat model; each must keep failing.
 
-use axum::http::StatusCode;
+use std::sync::Arc;
+
+use axum::http::{Method, StatusCode};
+use keepsafe_application::ports::{MalwareScanner, ScanError, ScanOutcome};
+use keepsafe_application::worker::run_reconcile;
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::common::{
-    Opts, PASSWORD_A, PASSWORD_B, WORKER_LOCK, build_test_app, create_user, database_url,
-    latest_mail_token, login, minimal_pdf, register, reserve_document, run_worker_until_quiet,
-    send, upload_pdf, verify, verify_latest,
+    ORIGIN, Opts, PASSWORD_A, PASSWORD_B, TestApp, WORKER_LOCK, build_test_app, create_user,
+    database_url, latest_mail_token, login, mail_count, minimal_pdf, register, reserve_document,
+    run_worker_until_quiet, send, upload_pdf, verify, verify_latest,
 };
 
 #[tokio::test]
@@ -118,4 +123,154 @@ async fn a_job_that_keeps_killing_the_worker_is_abandoned() {
             .await
             .unwrap();
     assert_eq!(row, ("failed".into(), Some("attempts_exhausted".into())));
+}
+
+/// Create a document, upload a PDF, and return its id and storage key.
+async fn upload_scanned_document(t: &TestApp, cookie: &str) -> (Uuid, String) {
+    let key = format!("berkas-{}", Uuid::new_v4().simple());
+    let reserved = reserve_document(&t.app, cookie, "Nota", &key, None).await;
+    let id = reserved.body_json()["id"].as_str().unwrap().to_string();
+    let uploaded = upload_pdf(&t.app, cookie, &id, "nota.pdf", &minimal_pdf()).await;
+    assert_eq!(uploaded.status, StatusCode::ACCEPTED);
+    for _ in 0..20 {
+        keepsafe_application::worker::run_once(&t.services)
+            .await
+            .unwrap();
+    }
+    let id: Uuid = id.parse().unwrap();
+    let object_key = sqlx::query_scalar(
+        "SELECT f.object_key FROM documents d JOIN file_objects f ON f.id = d.file_id WHERE d.id = $1",
+    )
+    .bind(id)
+    .fetch_one(&t.pool)
+    .await
+    .unwrap();
+    (id, object_key)
+}
+
+async fn download_status(t: &TestApp, cookie: &str, id: Uuid) -> StatusCode {
+    let path = format!("/api/v1/documents/{id}/content");
+    send(&t.app, Method::GET, &path, Opts::new().cookie(cookie))
+        .await
+        .status
+}
+
+#[tokio::test]
+async fn a_mismatched_database_and_bucket_never_lose_user_files() {
+    let Some(_) = database_url() else {
+        eprintln!("SKIP a_mismatched_database_and_bucket: TEST_DATABASE_URL is not set");
+        return;
+    };
+    let _worker = WORKER_LOCK.lock().await;
+    let t = build_test_app(256 * 1024, |_| {}).await;
+    let email = format!("pasangan-{}@example.test", Uuid::new_v4().simple());
+    let (_, cookie) = create_user(&t, &email, PASSWORD_A).await;
+    let (id, object_key) = upload_scanned_document(&t, &cookie).await;
+    assert_eq!(download_status(&t, &cookie, id).await, StatusCode::OK);
+
+    // A file the restored, older database does not know about yet.
+    let unknown = format!("clean/{}", Uuid::new_v4());
+    let pdf = bytes::Bytes::from(minimal_pdf());
+    t.services
+        .storage
+        .put(&unknown, pdf.clone(), "application/pdf")
+        .await
+        .unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(t.base_dir.join("storage").join(&unknown))
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(7200))
+        .unwrap();
+    assert_eq!(run_reconcile(&t.services).await.unwrap().unknown_files, 1);
+    assert!(t.services.storage.get(&unknown).await.is_ok());
+
+    // The wrong bucket hides the file; the right one brings it back.
+    t.services.storage.delete(&object_key).await.unwrap();
+    run_reconcile(&t.services).await.unwrap();
+    assert_ne!(download_status(&t, &cookie, id).await, StatusCode::OK);
+    t.services
+        .storage
+        .put(&object_key, pdf, "application/pdf")
+        .await
+        .unwrap();
+    run_reconcile(&t.services).await.unwrap();
+    assert_eq!(download_status(&t, &cookie, id).await, StatusCode::OK);
+}
+
+/// Behaves as if a second worker completed the same scan during ours.
+struct SecondWorkerWins(sqlx::PgPool, Uuid);
+
+#[async_trait::async_trait]
+impl MalwareScanner for SecondWorkerWins {
+    async fn scan(&self, _: &str, _: &[u8]) -> Result<ScanOutcome, ScanError> {
+        sqlx::query(
+            "UPDATE file_objects SET status = 'available', scan_result = 'clean' \
+             WHERE owner_user_id = $1 AND status = 'scanning'",
+        )
+        .bind(self.1)
+        .execute(&self.0)
+        .await
+        .unwrap();
+        Ok(ScanOutcome::Clean)
+    }
+
+    fn engine_name(&self) -> &'static str {
+        "second-worker"
+    }
+}
+
+#[tokio::test]
+async fn a_slower_second_worker_keeps_the_scanned_file() {
+    let Some(_) = database_url() else {
+        eprintln!("SKIP a_slower_second_worker: TEST_DATABASE_URL is not set");
+        return;
+    };
+    let _worker = WORKER_LOCK.lock().await;
+    let mut t = build_test_app(256 * 1024, |_| {}).await;
+    let email = format!("balapan-{}@example.test", Uuid::new_v4().simple());
+    let (user_id, cookie) = create_user(&t, &email, PASSWORD_A).await;
+    t.services.scanner = Arc::new(SecondWorkerWins(t.pool.clone(), user_id));
+    let (id, _) = upload_scanned_document(&t, &cookie).await;
+    assert_eq!(download_status(&t, &cookie, id).await, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn an_unknown_document_is_refused_before_the_upload_is_read() {
+    let Some(_) = database_url() else {
+        eprintln!("SKIP an_unknown_document_is_refused: TEST_DATABASE_URL is not set");
+        return;
+    };
+    let t = build_test_app(256 * 1024, |_| {}).await;
+    let email = format!("awal-{}@example.test", Uuid::new_v4().simple());
+    let (_, cookie) = create_user(&t, &email, PASSWORD_A).await;
+    // This body never ends, so any answer proves that nobody waited for it.
+    let (_writer, reader) = tokio::io::duplex(16);
+    let endless = tokio_util::io::ReaderStream::new(reader);
+    let request = axum::http::Request::put(format!("/api/v1/documents/{}/content", Uuid::new_v4()))
+        .header("origin", ORIGIN)
+        .header("cookie", &cookie)
+        .body(axum::body::Body::from_stream(endless))
+        .unwrap();
+    let answer = tokio::time::timeout(
+        std::time::Duration::from_secs(20),
+        tower::ServiceExt::oneshot(t.app.clone(), request),
+    )
+    .await
+    .expect("answered without the body")
+    .unwrap();
+    assert_eq!(answer.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn closed_registration_refuses_new_accounts() {
+    let Some(_) = database_url() else {
+        eprintln!("SKIP closed_registration: TEST_DATABASE_URL is not set");
+        return;
+    };
+    let t = build_test_app(256 * 1024, |settings| settings.allow_registration = false).await;
+    let email = format!("tutup-{}@example.test", Uuid::new_v4().simple());
+    let refused = register(&t.app, &email, PASSWORD_A).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    assert_eq!(mail_count(&t).await, 0);
 }

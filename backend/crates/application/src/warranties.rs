@@ -19,7 +19,7 @@ use crate::auth::today_in_timezone;
 use crate::context::Services;
 use crate::dto::{CreateWarrantyInput, LinkDocumentInput, Page, UpdateWarrantyInput, WarrantyView};
 use crate::error::AppError;
-use crate::util::{clamp_limit, clean_optional};
+use crate::util::{clamp_limit, clean_optional, ensure_room};
 
 #[derive(Debug, sqlx::FromRow)]
 struct WarrantyRow {
@@ -228,6 +228,12 @@ pub async fn create_warranty(
     if !item_ok {
         return Err(AppError::not_found());
     }
+    ensure_room(
+        &mut *tx,
+        "SELECT count(*) FROM warranties WHERE owner_user_id = $1",
+        owner_user_id,
+    )
+    .await?;
     let warranty_id: Uuid = sqlx::query_scalar(
         "INSERT INTO warranties (owner_user_id, item_id, provider, start_date, end_date, terms) \
          VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",

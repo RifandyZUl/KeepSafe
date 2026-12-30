@@ -26,6 +26,30 @@ pub fn format_price(value: Option<Decimal>) -> Option<String> {
     value.map(|price| format!("{price:.2}"))
 }
 
+/// Rows one account may ever create per table, deleted ones included. Far above any
+/// household, low enough that one account cannot fill the database.
+const MAX_ROWS_PER_ACCOUNT: i64 = 5_000;
+
+/// shortcut: parallel requests can pass the limit by a few rows; lock the user row
+/// if the number ever has to be exact.
+pub(crate) async fn ensure_room(
+    db: impl sqlx::PgExecutor<'_>,
+    count_sql: &'static str,
+    owner_user_id: uuid::Uuid,
+) -> Result<(), crate::AppError> {
+    let rows: i64 = sqlx::query_scalar(count_sql)
+        .bind(owner_user_id)
+        .fetch_one(db)
+        .await?;
+    if rows < MAX_ROWS_PER_ACCOUNT {
+        return Ok(());
+    }
+    Err(crate::AppError::conflict(
+        "account_limit",
+        format!("Batas {MAX_ROWS_PER_ACCOUNT} catatan untuk akun ini sudah tercapai."),
+    ))
+}
+
 /// Clamp a user-supplied page size to the public contract (1..=100).
 pub fn clamp_limit(limit: Option<i64>) -> i64 {
     limit.unwrap_or(20).clamp(1, 100)

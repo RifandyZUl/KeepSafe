@@ -185,7 +185,9 @@ paths:
         Kredensial salah dan email tak terdaftar sama-sama menghasilkan
         `401 invalid_credentials` setelah verifikasi Argon2id (termasuk
         verifikasi dummy untuk email tak dikenal). Email yang belum
-        terverifikasi menghasilkan `403 email_not_verified`. Sesi baru
+        terverifikasi menghasilkan `403 email_not_verified`. Akun dengan
+        verifikasi dua langkah menjawab `401 totp_required` bila `code` kosong
+        dan `401 totp_invalid` bila salah atau sudah dipakai. Sesi baru
         dikirim lewat `Set-Cookie`.
       security: []
       requestBody:
@@ -335,6 +337,76 @@ paths:
       responses:
         "204":
           description: Kata sandi diubah; sesi lain dicabut.
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /auth/two-factor/setup:
+    post:
+      tags: [Auth]
+      summary: Buat kunci verifikasi dua langkah yang belum aktif
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReauthInput" }
+      responses:
+        "200":
+          description: Kunci untuk aplikasi autentikator (RFC 6238, 6 angka, 30 detik).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [secret, uri]
+                properties:
+                  secret: { type: string }
+                  uri: { type: string, description: "Alamat `otpauth://` untuk kode QR." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409":
+          description: Sudah aktif (`two_factor_enabled`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /auth/two-factor/enable:
+    post:
+      tags: [Auth]
+      summary: Aktifkan dengan kode pertama; sesi lain dikeluarkan
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code]
+              properties:
+                code: { type: string }
+      responses:
+        "204": { description: Aktif. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /auth/two-factor/disable:
+    post:
+      tags: [Auth]
+      summary: Matikan dengan kata sandi dan kode
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [password, code]
+              properties:
+                password: { type: string }
+                code: { type: string }
+      responses:
+        "204": { description: Mati. }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "422": { $ref: "#/components/responses/ValidationError" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
@@ -849,7 +921,7 @@ paths:
       description: |
         Memverifikasi ulang kata sandi, lalu membuat permintaan ekspor `queued`.
         Worker membangun ZIP berisi `metadata.json`, `items.csv`,
-        `documents.csv`, `warranties.csv`, `reminders.csv`, dan
+        `documents.csv`, `warranties.csv`, dan
         `files/{document_id}-{nama}` untuk berkas `available`. Hanya satu
         ekspor aktif pada satu waktu (`409 export_in_progress`). Tautan unduhan
         berlaku `EXPORT_TTL_HOURS` (default 1 jam).
@@ -1115,6 +1187,7 @@ components:
       properties:
         email: { type: string, format: email }
         password: { type: string }
+        code: { type: [string, "null"], description: Kode verifikasi dua langkah. }
 
     ForgotPasswordInput:
       type: object
@@ -1149,7 +1222,7 @@ components:
 
     UserView:
       type: object
-      required: [id, email, timezone, email_verified_at, last_login_at, created_at]
+      required: [id, email, timezone, email_verified_at, last_login_at, created_at, two_factor]
       properties:
         id: { type: string, format: uuid }
         email: { type: string, format: email }
@@ -1157,6 +1230,7 @@ components:
         email_verified_at: { type: [string, "null"], format: date-time }
         last_login_at: { type: [string, "null"], format: date-time }
         created_at: { type: string, format: date-time }
+        two_factor: { type: boolean }
 
     SessionView:
       type: object

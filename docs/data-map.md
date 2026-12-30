@@ -21,7 +21,7 @@ antarmuka unggah.
 
 | Tabel | Data | Tujuan | Klasifikasi | Retensi (usulan) |
 |---|---|---|---|---|
-| `users` | id, email, password_hash, timezone, email_verified_at, last_login_at, created_at, updated_at, deleted_at | Akun & autentikasi | PII + rahasia | Aktif; setelah hapus: baris dianonimkan dan dipertahankan untuk pelacakan/audit (lihat kebijakan retensi) |
+| `users` | id, email, password_hash, timezone, email_verified_at, last_login_at, totp_secret, totp_enabled_at, totp_last_step, created_at, updated_at, deleted_at | Akun & autentikasi | PII + rahasia | Aktif; setelah hapus: baris dianonimkan dan dipertahankan untuk pelacakan/audit (lihat kebijakan retensi) |
 | `sessions` | id, user_id, token_hash, created_at, last_seen_at, expires_at, revoked_at | Sesi login | Rahasia (hash) | Sampai kedaluwarsa/dicabut; worker menghapus baris > 1 hari setelah kedaluwarsa/dicabut |
 | `auth_tokens` | user_id, purpose, token_hash, expires_at, used_at | Verifikasi email & reset sandi | Rahasia (hash) | 24 jam / 30 menit; worker menghapus token kedaluwarsa > 1 hari |
 | `items` | id, owner_user_id, name, description, purchased_on, price, currency, merchant, timestamps, deleted_at | Barang | PII | Selama akun aktif; soft delete; ikut terhapus saat akun dihapus |
@@ -42,7 +42,7 @@ Objek di storage:
 | Prefix | Isi | Retensi |
 |---|---|---|
 | `quarantine/{file_id}` | Berkas belum dipindai | Sampai pemindaian selesai; dihapus saat bersih/ditolak, atau oleh rekonsiliasi |
-| `clean/{file_id}` | Berkas lolos pemindaian | Sampai dokumen/akun dihapus; objek yatim > 60 menit dibersihkan |
+| `clean/{file_id}` | Berkas lolos pemindaian | Sampai dokumen/akun dihapus; objek tanpa baris hanya dilaporkan |
 | `exports/{export_id}.zip` | Arsip ekspor | `EXPORT_TTL_HOURS` (default 1 jam), lalu dihapus worker |
 
 Di peramban hanya ada dua cookie: cookie sesi (esensial, HttpOnly) dan `theme`
@@ -72,7 +72,7 @@ tema ditekan).
 ### Ekspor
 
 ZIP dibuat worker berisi `metadata.json`, `items.csv`, `documents.csv`,
-`warranties.csv`, `reminders.csv`, dan berkas `available`. Tautan unduhan
+`warranties.csv`, dan berkas `available`. Tautan unduhan
 berlaku singkat, hanya untuk pemilik, dan setiap unduhan diaudit.
 
 ### Penghapusan
@@ -122,9 +122,7 @@ tanpa konfigurasi dan bukti.
 - **Akses/koreksi**: halaman barang, dokumen, garansi, dan pengaturan.
 - **Portabilitas**: ekspor ZIP di `/app/settings/privacy`.
 - **Penghapusan**: `/app/settings/privacy` dengan kata sandi + `HAPUS AKUN`.
-- **Pertanyaan/keluhan**: alamat kontak placeholder
-  `privasi@keepsafe.example` dan `keamanan@keepsafe.example` **wajib diganti**
-  sebelum publikasi.
+- **Pertanyaan/keluhan**: alamat di `CONTACT_EMAIL`, wajib diisi sebelum publikasi.
 - **Kebocoran data**: ikuti [runbooks/incident-response.md](runbooks/incident-response.md);
   kewajiban notifikasi (termasuk tenggat 3×24 jam menurut UU PDP) harus
   dikonfirmasi dengan penasihat hukum.

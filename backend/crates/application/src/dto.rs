@@ -56,6 +56,9 @@ pub struct VerifyEmailInput {
 pub struct LoginInput {
     pub email: String,
     pub password: String,
+    /// Only for accounts with two-step verification.
+    #[serde(default)]
+    pub code: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -95,6 +98,7 @@ pub struct UserView {
     pub email_verified_at: Option<DateTime<Utc>>,
     pub last_login_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
+    pub two_factor: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -361,6 +365,26 @@ pub struct DashboardView {
 #[serde(deny_unknown_fields)]
 pub struct ReauthInput {
     pub password: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TwoFactorCodeInput {
+    pub code: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TwoFactorDisableInput {
+    pub password: String,
+    pub code: String,
+}
+
+#[derive(Serialize)]
+pub struct TwoFactorSetupView {
+    pub secret: String,
+    /// `otpauth://` address for the QR code.
+    pub uri: String,
 }
 
 #[derive(Debug, Deserialize)]

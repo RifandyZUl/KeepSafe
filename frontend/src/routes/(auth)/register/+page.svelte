@@ -2,9 +2,9 @@
   import Icon from '#lib/components/Icon.svelte';
   import { enhance } from '$app/forms';
   import { TIMEZONES } from '#lib/labels';
-  import type { ActionData } from './$types';
+  import type { ActionData, PageData } from './$types';
 
-  let { form }: { form: ActionData } = $props();
+  let { data, form }: { data: PageData; form: ActionData } = $props();
   let submitting = $state(false);
 
   const sent = $derived(Boolean(form && 'sent' in form && form.sent));
@@ -47,12 +47,22 @@
     </p>
     <a href="/login" class="btn btn-primary mt-6 w-full">Lanjut ke halaman masuk</a>
   </div>
+{:else if !data.canRegister}
+  <div class="card p-6 sm:p-8">
+    <p class="eyebrow">Buat akun</p>
+    <h1 class="mt-2 text-3xl">Akun dibuat lewat undangan</h1>
+    <p class="mt-3 leading-relaxed text-ink-soft">
+      KeepSafe ini dipakai oleh pengelola dan orang terdekatnya. Minta tautan undangan kepada
+      pengelola, lalu buka tautan itu untuk membuat kata sandi.
+    </p>
+    <a href="/login" class="btn btn-primary mt-6 w-full">Ke halaman masuk</a>
+  </div>
 {:else}
   <div class="card p-6 sm:p-8">
     <p class="eyebrow">Buat akun</p>
     <h1 class="mt-2 text-3xl">Mulai arsip pribadi Anda</h1>
     <p class="mt-2 text-sm text-ink-soft">
-      Gratis selama masa beta. Dengan mendaftar, Anda menyetujui
+      Dengan mendaftar, Anda menyetujui
       <a class="link" href="/legal/terms">Ketentuan Penggunaan</a> dan
       <a class="link" href="/legal/privacy">Kebijakan Privasi</a>.
     </p>

@@ -12,6 +12,7 @@ mod bearer;
 mod breached_passwords;
 mod failure_modes;
 mod journey;
+mod private_use;
 mod rate_limiting;
 mod retention;
 mod schema_upgrade;

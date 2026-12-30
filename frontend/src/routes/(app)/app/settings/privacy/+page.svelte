@@ -162,8 +162,7 @@
   <p class="mt-4 text-sm text-ink-soft">
     Rincian lengkap ada di
     <a class="link font-semibold" href="/legal/privacy">Kebijakan Privasi</a> dan
-    <a class="link font-semibold" href="/legal/terms">Ketentuan Penggunaan</a> (keduanya masih
-    berstatus draf beta).
+    <a class="link font-semibold" href="/legal/terms">Ketentuan Penggunaan</a>.
   </p>
 </section>
 

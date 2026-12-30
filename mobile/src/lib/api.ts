@@ -1,15 +1,13 @@
 import type { ApiErrorBody, UserView } from '#lib/types';
 
-const DEMO_URL = 'https://keepsafe-demo.vercel.app';
-export const SERVER_URL = (process.env.EXPO_PUBLIC_SERVER_URL || DEMO_URL).replace(/\/+$/, '');
-/** Bukan rahasia: halaman masuk demo menampilkannya ke semua pengunjung. */
-export const DEMO_LOGIN =
-  SERVER_URL === DEMO_URL ? { email: 'demo@example.com', password: 'lihat-lihat-keepsafe' } : null;
+/** Alamat KeepSafe milik Anda, dari `.env.local`. Kosong bila belum diatur. */
+export const SERVER_URL = (process.env.EXPO_PUBLIC_SERVER_URL ?? '').replace(/\/+$/, '');
 
 export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly code = '',
     /** Pesan per kolom formulir. */
     readonly fields: Record<string, string> = {}
   ) {
@@ -27,7 +25,7 @@ export interface Options {
 }
 
 export async function api<T>(path: string, { token, json, bytes, headers, signal }: Options = {}): Promise<T> {
-  // Server demo bisa butuh belasan detik untuk bangun; foto butuh waktu di jaringan lambat.
+  // Foto butuh waktu di jaringan lambat.
   const timeout = new AbortController();
   const timer = setTimeout(() => timeout.abort(), bytes ? 180_000 : 40_000);
   const cancel = () => timeout.abort();
@@ -52,6 +50,7 @@ export async function api<T>(path: string, { token, json, bytes, headers, signal
       throw new ApiError(
         failure?.message ?? `Server menjawab dengan kode ${response.status}.`,
         response.status,
+        failure?.code,
         Object.fromEntries((failure?.fields ?? []).map((item) => [item.field, item.message]))
       );
     }

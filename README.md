@@ -3,7 +3,7 @@
   <h1>KeepSafe</h1>
   <p><strong>Arsip pribadi untuk nota, kartu garansi, dan manual, dengan pengingat sebelum garansi habis.</strong></p>
   <p>Rust · Axum · PostgreSQL · SvelteKit · TypeScript · Tailwind CSS · Docker</p>
-  <p><strong><a href="https://keepsafe-demo.vercel.app/login">Coba demo online</a></strong> (hanya bisa dilihat; pembukaan pertama bisa butuh belasan detik)</p>
+  <p><strong><a href="https://keepsafe-demo.vercel.app/login">Coba demo online</a></strong> (contoh terpisah yang hanya bisa dilihat; untuk memakainya sungguhan, <a href="docs/rumah.md">pasang sendiri</a>)</p>
 </div>
 
 ![Dasbor KeepSafe: jumlah barang, dokumen, dan garansi yang segera berakhir](docs/images/dasbor.png)
@@ -46,7 +46,8 @@ Semua gambar memakai data contoh.
 - **Dokumen:** unggah PDF, JPEG, atau PNG sampai 15 MiB, lewat tombol atau seret berkas.
 - **Pengingat** di dalam aplikasi.
 - **Kendali atas data:** ekspor semuanya ke ZIP, atau hapus akun beserta berkasnya.
-- **Akun:** verifikasi email, atur ulang kata sandi, dan pencabutan sesi perangkat lain.
+- **Akun:** lewat undangan, verifikasi dua langkah, atur ulang kata sandi, dan pencabutan
+  sesi perangkat lain.
 - Mode terang dan gelap, serta tampilan yang menyesuaikan layar ponsel.
 
 ## Sorotan teknis
@@ -161,6 +162,8 @@ Yang masih harus dipenuhi sebelum dibuka untuk umum: [docs/release-gates.md](doc
 [Daftar periksa keamanan](docs/security-checklist.md) ·
 [Peta data](docs/data-map.md) ·
 [Kebijakan retensi](docs/retention-policy.md) ·
+[Pakai dari rumah](docs/rumah.md) ·
+[Pasang di server](docs/server.md) ·
 [Deployment](docs/deployment.md) ·
 [Demo online](docs/demo.md) ·
 [Runbook insiden](docs/runbooks/incident-response.md) ·

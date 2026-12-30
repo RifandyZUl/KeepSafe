@@ -2,15 +2,17 @@ import { useState } from 'react';
 import { Image, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Field, Notice, Txt } from '@/components/ui';
-import { DEMO_LOGIN, SERVER_URL } from '@/lib/api';
+import { ApiError, SERVER_URL } from '@/lib/api';
 import { useSession } from '@/lib/session';
 import { DISPLAY_FONT, useTheme } from '@/lib/theme';
 
 export default function SignIn() {
   const t = useTheme();
   const { signIn, expired } = useSession();
-  const [email, setEmail] = useState(DEMO_LOGIN?.email ?? '');
-  const [password, setPassword] = useState(DEMO_LOGIN?.password ?? '');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
+  const [asksCode, setAsksCode] = useState(false);
   const [visible, setVisible] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -23,8 +25,10 @@ export default function SignIn() {
     setBusy(true);
     setError('');
     try {
-      await signIn(email.trim(), password);
+      await signIn(email.trim(), password, code.trim() || undefined);
     } catch (cause) {
+      if (cause instanceof ApiError && cause.code.startsWith('totp_')) setAsksCode(true);
+      setCode('');
       setError((cause as Error).message);
       setBusy(false);
     }
@@ -43,8 +47,8 @@ export default function SignIn() {
             <Txt variant="title">Masuk ke arsip Anda</Txt>
           </View>
           {expired && <Notice tone="amber">Sesi Anda sudah berakhir. Silakan masuk lagi.</Notice>}
-          {DEMO_LOGIN && (
-            <Notice>Ini demo dengan data contoh yang hanya bisa dilihat. Akun demo sudah terisi, tinggal tekan Masuk.</Notice>
+          {!SERVER_URL && (
+            <Notice tone="rust">Alamat server belum diatur. Isi mobile/.env.local, lalu jalankan ulang Expo.</Notice>
           )}
           {!!error && <Notice tone="rust">{error}</Notice>}
           <Field
@@ -65,6 +69,19 @@ export default function SignIn() {
             autoComplete="current-password"
             onSubmitEditing={submit}
           />
+          {asksCode && (
+            <Field
+              label="Kode 6 angka"
+              value={code}
+              onChangeText={setCode}
+              keyboardType="number-pad"
+              autoComplete="one-time-code"
+              textContentType="oneTimeCode"
+              maxLength={7}
+              autoFocus
+              onSubmitEditing={submit}
+            />
+          )}
           <Pressable accessibilityRole="button" onPress={() => setVisible(!visible)} hitSlop={12} style={{ alignSelf: 'flex-start' }}>
             <Txt variant="small" color={t.accent} style={{ fontWeight: '600' }}>
               {visible ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
@@ -72,7 +89,7 @@ export default function SignIn() {
           </Pressable>
           <Button label={busy ? 'Menghubungi server…' : 'Masuk'} busy={busy} onPress={submit} />
           <Txt variant="small" color={t.inkFaint} style={{ textAlign: 'center' }}>
-            Server: {SERVER_URL.replace(/^https?:\/\//, '')}
+            {SERVER_URL && `Server: ${SERVER_URL.replace(/^https?:\/\//, '')}`}
           </Txt>
         </ScrollView>
       </KeyboardAvoidingView>

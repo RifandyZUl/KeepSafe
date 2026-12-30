@@ -234,7 +234,8 @@ pub async fn request_delete_account(
     let anonymized_email = format!("deleted+{}@deleted.invalid", auth.user_id);
     let disabled_hash = format!("disabled:{}", auth.user_id);
     let updated = sqlx::query(
-        "UPDATE users SET deleted_at = now(), email = $2, password_hash = $3, updated_at = now() \
+        "UPDATE users SET deleted_at = now(), email = $2, password_hash = $3, updated_at = now(), \
+             totp_secret = NULL, totp_enabled_at = NULL, totp_last_step = NULL \
          WHERE id = $1 AND deleted_at IS NULL",
     )
     .bind(auth.user_id)

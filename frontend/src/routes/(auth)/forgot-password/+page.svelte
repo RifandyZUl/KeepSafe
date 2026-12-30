@@ -82,6 +82,7 @@
     </form>
 
     <p class="mt-6 text-center text-sm text-ink-soft">
+      Email tidak datang? Pengelola juga bisa membuatkan tautannya.<br />
       Ingat kata sandi Anda? <a class="link font-semibold" href="/login">Masuk</a>
     </p>
   {/if}

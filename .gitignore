@@ -15,6 +15,9 @@ frontend/test-results/
 frontend/playwright-report/
 frontend/blob-report/
 
+# Private security review reports
+/threat-model/
+
 # Local environment and runtime data
 .env
 .env.*

@@ -83,8 +83,8 @@ dapat diperiksa.
 |---|---|---|
 | Dockerfile non-root + multi-stage | 🟡 | Tiga image ter-build lokal (api/worker di-build ulang 22 Des 2026 setelah perbaikan `prune_stale`). Workflow CI membangun ketiganya, menjalankan Trivy (CRITICAL/HIGH gagal), dan mengunggah SBOM CycloneDX; hijau di GitHub Actions untuk commit `ad0b520` (28 Des 2026) |
 | Compose lokal | ✅ lokal | `docker compose up --build` + smoke 96/96 (21 Des 2026); rate limiter default `postgres` |
-| Compose produksi (`compose.prod.yaml`) | 🟡 | `scripts/prod-rehearsal.sh` lulus 22 Des 2026: smoke 96/96 lewat HTTPS dengan pengganti lokal untuk layanan terkelola. Belum terhadap layanan nyata |
-| PostgreSQL terkelola + backup/PITR | ⬜ | Belum diprovision |
+| Compose produksi (`compose.prod.yaml`) | 🟡 | `scripts/prod-rehearsal.sh` lulus 30 Des 2026: smoke 96/96 lewat HTTPS dengan pengganti lokal untuk bucket dan email. Belum terhadap layanan nyata |
+| Backup basis data harian | 🟡 | Layanan `backup`; hapus lalu pulihkan lulus dalam gladi 30 Des 2026. Belum terhadap bucket nyata, belum ada PITR, berkas pengguna tidak disalin |
 | Bucket privat + IAM minimum | 🟡 | Adapter S3 (AWS SDK) lulus uji terhadap MinIO lokal: put/get/list/delete, prefix terpisah, GET objek & listing anonim ditolak, bucket salah → error. Belum diuji pada penyedia cloud nyata |
 | ClamAV di stack | 🟡 lokal | Daemon ClamAV nyata di Compose memindai PDF dan menolak EICAR; kapasitas, pembaruan signature, dan pemantauan produksi belum |
 | Resend produksi | 🟡 | Adapter diuji terhadap server HTTP tiruan lokal: payload JSON, bearer token, status non-2xx tanpa membocorkan body penyedia, endpoint tak terjangkau → galat. Pengiriman nyata via Resend belum |
@@ -181,7 +181,7 @@ tertutup:
 - "S3/Resend sudah terintegrasi dan teruji di produksi" (baru MinIO dan server
   tiruan lokal; penyedia nyata belum).
 - "ClamAV produksi sudah teruji" (baru daemon lokal di Compose).
-- "`compose.prod.yaml` siap dipakai" (baru gladi dengan pengganti lokal).
+- "`compose.prod.yaml` siap dipakai" (baru gladi dengan pengganti lokal; panduan di [server.md](server.md)).
 - "Backup produksi/RPO/RTO sudah terbukti" (latihan restore lokal tidak menguji
   backup penyedia, PITR, off-site, atau pemulihan lintas host).
 

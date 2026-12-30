@@ -1,5 +1,7 @@
 <script lang="ts">
   import Icon from '#lib/components/Icon.svelte';
+
+  let { data } = $props();
 </script>
 
 <svelte:head>
@@ -15,17 +17,16 @@
     <p class="eyebrow">Legal</p>
     <h1 class="mt-3 text-4xl sm:text-5xl">Kebijakan Privasi</h1>
     <p class="mt-3 text-sm text-ink-faint">
-      Versi <span class="font-semibold">1.0-draf-beta</span> · Berlaku sejak 17 Desember 2026 · Draf
-      pratinjau, belum ditinjau penasihat hukum
+      Versi <span class="font-semibold">1.1</span> · Berlaku sejak 30 Desember 2026 · Untuk pemakaian
+      pribadi, belum ditinjau penasihat hukum
     </p>
     <div class="alert alert-warn mt-6 flex items-start gap-2.5">
       <Icon name="alert-triangle" size={18} class="mt-0.5 shrink-0" />
       <p>
         Halaman ini menjelaskan cara KeepSafe memperlakukan data Anda sejujur mungkin, termasuk
         batasan yang sering disamarkan oleh layanan lain. KeepSafe tidak menggunakan enkripsi
-        end-to-end, tidak menjamin ketersediaan tanpa gangguan, dan belum memiliki tim siaga
-        24/7. Alamat kontak dan nama badan hukum pada draf ini masih placeholder dan wajib
-        diperbarui oleh penyelenggara sebelum peluncuran publik.
+        end-to-end, tidak menjamin ketersediaan tanpa gangguan, dan tidak memiliki tim siaga
+        24/7. KeepSafe ini dijalankan secara pribadi untuk pengelola dan orang terdekatnya.
       </p>
     </div>
   </header>
@@ -33,12 +34,10 @@
   <div class="prose-legal mt-8">
     <h2>1. Siapa yang mengendalikan data Anda</h2>
     <p>
-      KeepSafe dikelola oleh penyelenggara layanan KeepSafe (selanjutnya “kami”). Untuk
+      KeepSafe dijalankan oleh perorangan (selanjutnya “kami”), bukan badan usaha. Untuk
       pertanyaan privasi, permintaan hak pengguna, atau laporan insiden, hubungi
-      <strong>privasi@keepsafe.example</strong>. Karena layanan ini masih berstatus pratinjau
-      beta, identitas badan hukum, alamat, dan nomor kontak resmi akan dicantumkan di sini
-      sebelum pendaftaran publik dibuka. Kami tidak mengklaim status pengendali atau prosesor
-      tertentu sebelum analisis faktual dilakukan.
+      <strong>{data.contactEmail}</strong>. Pengelola memegang server dan cadangannya, jadi secara
+      teknis dapat membaca data yang tersimpan. Pakailah hanya bila Anda memercayai pengelola.
     </p>
 
     <h2>2. Data apa yang kami proses</h2>
@@ -113,17 +112,16 @@
       </li>
       <li>
         <strong>Token verifikasi dan atur ulang:</strong> disimpan sebagai hash dan kedaluwarsa
-        (verifikasi 24 jam, atur ulang 30 menit), atau tidak berlaku setelah dipakai sekali.
+        (verifikasi 24 jam, atur ulang 30 menit, undangan 3 hari), atau tidak berlaku setelah dipakai sekali.
       </li>
       <li>
-        <strong>Log audit:</strong> disimpan untuk investigasi keamanan; masa retensinya belum
-        diotomatiskan pada versi beta dan akan ditetapkan dalam kebijakan retensi operasional.
+        <strong>Log audit:</strong> disimpan untuk investigasi keamanan dan dihapus otomatis
+        setelah 90 hari.
       </li>
       <li>
-        <strong>Cadangan (backup):</strong> jika penyelenggara mengaktifkan cadangan basis data
-        atau penyimpanan objek, salinan cadangan dapat memuat data terhapus hingga siklus
-        retensi cadangan berakhir. Kebijakan retensi cadangan wajib ditetapkan penyelenggara dan
-        tidak menjanjikan pemulihan tanpa batas.
+        <strong>Cadangan (backup):</strong> basis data dicadangkan setiap hari. Data yang sudah
+        dihapus dapat tetap ada di salinan cadangan hingga sekitar dua bulan, lalu tertimpa.
+        Berkas nota tidak ikut dicadangkan.
       </li>
     </ul>
 
@@ -137,10 +135,8 @@
       <li><strong>Otoritas berwenang</strong> — hanya jika diwajibkan hukum yang berlaku dan setelah verifikasi permintaan yang sah.</li>
     </ul>
     <p>
-      Daftar nama vendor, lokasi pemrosesan, dan perjanjian pemrosesan data yang aktual
-      bergantung pada konfigurasi penyelenggaraan dan wajib didokumentasikan sebelum peluncuran
-      publik. Jika data dipindahkan ke luar Indonesia, penyelenggara wajib memastikan syarat
-      transfer yang berlaku terpenuhi.
+      Penyedia yang dipakai bergantung pada cara pengelola menjalankan KeepSafe, dan lokasinya bisa
+      di luar Indonesia. Tanyakan kepada pengelola bila Anda ingin tahu namanya.
     </p>
 
     <h2>7. Cookie dan penyimpanan lokal</h2>
@@ -190,8 +186,8 @@
       Jika terjadi pelanggaran data pribadi, kami akan mencatat kejadian, membatasi dampak,
       memulihkan layanan dari cadangan bila memungkinkan, dan memberi tahu pengguna terdampak
       serta pihak berwenang sesuai waktu dan syarat yang diwajibkan hukum yang berlaku.
-      Pengguna dapat melaporkan dugaan kerentanan ke <strong>keamanan@keepsafe.example</strong>.
-      Kami tidak menjanjikan waktu tanggap tertentu selama masa beta.
+      Pengguna dapat melaporkan dugaan kerentanan ke <strong>{data.contactEmail}</strong>.
+      Kami tidak menjanjikan waktu tanggap tertentu.
     </p>
 
     <h2>12. Perubahan kebijakan</h2>
@@ -203,9 +199,7 @@
 
     <h2>13. Hubungi kami</h2>
     <p>
-      Privasi: <strong>privasi@keepsafe.example</strong> · Keamanan:
-      <strong>keamanan@keepsafe.example</strong> · Alamat email ini adalah placeholder pada
-      pratinjau beta dan wajib diganti sebelum operasi publik.
+      Privasi dan keamanan: <strong>{data.contactEmail}</strong>
     </p>
   </div>
 </article>

@@ -4,7 +4,7 @@ use chrono::{Duration, NaiveDate, Utc};
 use keepsafe_domain::user::{
     DEFAULT_TIMEZONE, normalize_email, validate_email, validate_password, validate_timezone,
 };
-use sqlx::{PgPool, Postgres, Transaction};
+use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::audit;
@@ -14,10 +14,11 @@ use crate::dto::{
     ResetPasswordInput, RevokeSessionsInput, SessionView, UserView, VerifyEmailInput,
 };
 use crate::error::AppError;
+use crate::two_factor;
 use crate::util::{generate_token, sha256_bytes};
+use crate::worker::mail::{self, AccountMail};
 
-const VERIFY_TOKEN_TTL_HOURS: i64 = 24;
-const RESET_TOKEN_TTL_MINUTES: i64 = 30;
+const INVITE_TOKEN_TTL_DAYS: i64 = 3;
 
 /// Authenticated request context derived from a server-side session.
 #[derive(Debug, Clone)]
@@ -38,6 +39,7 @@ struct UserRow {
     timezone: String,
     last_login_at: Option<chrono::DateTime<Utc>>,
     created_at: chrono::DateTime<Utc>,
+    totp_enabled_at: Option<chrono::DateTime<Utc>>,
 }
 
 impl UserRow {
@@ -49,6 +51,7 @@ impl UserRow {
             email_verified_at: self.email_verified_at,
             last_login_at: self.last_login_at,
             created_at: self.created_at,
+            two_factor: self.totp_enabled_at.is_some(),
         }
     }
 }
@@ -69,44 +72,22 @@ pub async fn today_in_timezone(pool: &PgPool, timezone: &str) -> Result<NaiveDat
     Ok(today)
 }
 
-async fn insert_token_tx(
-    tx: &mut Transaction<'_, Postgres>,
-    user_id: Uuid,
-    purpose: &str,
-    ttl: Duration,
-) -> Result<String, AppError> {
-    let (raw, hash) = generate_token();
-    sqlx::query(
-        "INSERT INTO auth_tokens (user_id, purpose, token_hash, expires_at) VALUES ($1, $2, $3, $4)",
-    )
-    .bind(user_id)
-    .bind(purpose)
-    .bind(hash)
-    .bind(Utc::now() + ttl)
-    .execute(&mut **tx)
-    .await?;
-    Ok(raw)
-}
-
-async fn send_mail(services: &Services, to: &str, subject: &str, body: &str, purpose: &str) {
-    if let Err(_error) = services.mailer.send(to, subject, body).await {
-        // Deliberately omit error details and recipient from the log line.
-        tracing::error!(purpose, "transactional email delivery failed");
-    }
-}
-
 /// Register a new account.
 ///
 /// The public response is always generic. Existing verified emails are not
 /// re-registered and no email is sent to them. Unverified accounts receive a
-/// fresh one-time token. Email delivery is best-effort after commit; a failure
-/// is logged for operators and can be retried by registering again.
+/// fresh one-time token. The worker retries the mail when the first attempt fails.
 pub async fn register(
     services: &Services,
     input: RegisterInput,
     client_ip: &str,
     request_id: &str,
 ) -> Result<(), AppError> {
+    if !services.config.allow_registration {
+        return Err(AppError::forbidden(
+            "Pendaftaran akun baru sedang ditutup oleh pengelola.",
+        ));
+    }
     let email = normalize_email(&input.email);
     let timezone = input
         .timezone
@@ -182,13 +163,7 @@ async fn finish_registration(
         // Never send a verification link to an already-verified address.
         Some((_, Some(_))) => return Ok(()),
         Some((user_id, None)) => {
-            sqlx::query(
-                "UPDATE auth_tokens SET used_at = now() \
-                 WHERE user_id = $1 AND purpose = 'email_verify' AND used_at IS NULL",
-            )
-            .bind(user_id)
-            .execute(&mut *tx)
-            .await?;
+            mail::revoke_tokens(&mut tx, user_id, "email_verify").await?;
             // The latest registration wins: a stranger who registered this
             // address first must not keep their password on it.
             let updated = sqlx::query(
@@ -214,13 +189,7 @@ async fn finish_registration(
         .fetch_one(&mut *tx)
         .await?,
     };
-    let token_raw = insert_token_tx(
-        &mut tx,
-        user_id,
-        "email_verify",
-        Duration::hours(VERIFY_TOKEN_TTL_HOURS),
-    )
-    .await?;
+    let event_id = mail::enqueue(&mut tx, user_id, AccountMail::Verify).await?;
     tx.commit().await?;
 
     if existing.is_none() {
@@ -236,21 +205,7 @@ async fn finish_registration(
         .await;
     }
 
-    let link = services.link(&format!("/verify-email?token={token_raw}"));
-    let body = format!(
-        "Halo,\n\nBuka tautan berikut, lalu masukkan kata sandi yang Anda daftarkan untuk memverifikasi \
-         email Anda di KeepSafe:\n{link}\n\n\
-         Tautan ini berlaku 24 jam dan hanya dapat digunakan satu kali.\n\
-         Jika Anda tidak membuat akun, abaikan email ini.\n"
-    );
-    send_mail(
-        services,
-        email,
-        "Verifikasi email KeepSafe",
-        &body,
-        "email_verify",
-    )
-    .await;
+    mail::send_now(services, event_id, user_id, AccountMail::Verify).await;
     Ok(())
 }
 
@@ -349,7 +304,7 @@ pub async fn login(
     services.enforce_rate_limit("login:email", &email).await?;
 
     let user: Option<UserRow> = sqlx::query_as(
-        "SELECT id, email, password_hash, email_verified_at, timezone, last_login_at, created_at \
+        "SELECT id, email, password_hash, email_verified_at, timezone, last_login_at, created_at, totp_enabled_at \
          FROM users WHERE email = $1 AND deleted_at IS NULL",
     )
     .bind(&email)
@@ -396,6 +351,32 @@ pub async fn login(
             "email_not_verified",
             "Verifikasi email Anda terlebih dahulu sebelum masuk.",
         ));
+    }
+    if user.totp_enabled_at.is_some() {
+        let Some(code) = input.code.filter(|code| !code.trim().is_empty()) else {
+            return Err(AppError::new(
+                crate::error::ErrorKind::Unauthorized,
+                "totp_required",
+                "Masukkan kode 6 angka dari aplikasi autentikator Anda.",
+            ));
+        };
+        if !two_factor::verify_code(&services.pool, user.id, &code).await? {
+            audit::record(
+                &services.pool,
+                Some(user.id),
+                "auth.login",
+                Some("user"),
+                Some(user.id),
+                Some(request_id),
+                "denied",
+            )
+            .await;
+            return Err(AppError::new(
+                crate::error::ErrorKind::Unauthorized,
+                "totp_invalid",
+                "Kode salah atau sudah dipakai. Tunggu kode berikutnya, lalu coba lagi.",
+            ));
+        }
     }
 
     let (session_token, token_hash) = generate_token();
@@ -478,23 +459,40 @@ pub async fn authenticate_session(services: &Services, raw_token: &str) -> Optio
 }
 
 /// Revoke the session identified by a raw cookie token. Idempotent.
-pub async fn logout(services: &Services, raw_token: Option<&str>) -> Result<(), AppError> {
+pub async fn logout(
+    services: &Services,
+    raw_token: Option<&str>,
+    request_id: &str,
+) -> Result<(), AppError> {
     let Some(raw_token) = raw_token.filter(|token| !token.is_empty() && token.len() <= 256) else {
         return Ok(());
     };
     let hash = sha256_bytes(raw_token.as_bytes());
-    sqlx::query(
-        "UPDATE sessions SET revoked_at = now() WHERE token_hash = $1 AND revoked_at IS NULL",
+    let user_id: Option<Uuid> = sqlx::query_scalar(
+        "UPDATE sessions SET revoked_at = now() WHERE token_hash = $1 AND revoked_at IS NULL \
+         RETURNING user_id",
     )
     .bind(&hash)
-    .execute(&services.pool)
+    .fetch_optional(&services.pool)
     .await?;
+    if user_id.is_some() {
+        audit::record(
+            &services.pool,
+            user_id,
+            "auth.logout",
+            Some("user"),
+            user_id,
+            Some(request_id),
+            "success",
+        )
+        .await;
+    }
     Ok(())
 }
 
 pub async fn me(services: &Services, auth: &AuthContext) -> Result<UserView, AppError> {
     let user: Option<UserRow> = sqlx::query_as(
-        "SELECT id, email, password_hash, email_verified_at, timezone, last_login_at, created_at \
+        "SELECT id, email, password_hash, email_verified_at, timezone, last_login_at, created_at, totp_enabled_at \
          FROM users WHERE id = $1 AND deleted_at IS NULL",
     )
     .bind(auth.user_id)
@@ -544,20 +542,7 @@ async fn send_password_reset(
     };
 
     let mut tx = services.pool.begin().await?;
-    sqlx::query(
-        "UPDATE auth_tokens SET used_at = now() \
-         WHERE user_id = $1 AND purpose = 'password_reset' AND used_at IS NULL",
-    )
-    .bind(user_id)
-    .execute(&mut *tx)
-    .await?;
-    let raw = insert_token_tx(
-        &mut tx,
-        user_id,
-        "password_reset",
-        Duration::minutes(RESET_TOKEN_TTL_MINUTES),
-    )
-    .await?;
+    let event_id = mail::enqueue(&mut tx, user_id, AccountMail::Reset).await?;
     tx.commit().await?;
 
     audit::record(
@@ -571,22 +556,50 @@ async fn send_password_reset(
     )
     .await;
 
-    let link = services.link(&format!("/reset-password?token={raw}"));
-    let body = format!(
-        "Halo,\n\nKami menerima permintaan untuk mengatur ulang kata sandi KeepSafe Anda.\n\
-         Buka tautan berikut:\n{link}\n\n\
-         Tautan berlaku 30 menit dan hanya dapat digunakan satu kali. Semua sesi aktif akan diakhiri.\n\
-         Jika Anda tidak meminta ini, abaikan email ini; kata sandi Anda tidak berubah.\n"
-    );
-    send_mail(
-        services,
-        email,
-        "Atur ulang kata sandi KeepSafe",
-        &body,
+    mail::send_now(services, event_id, user_id, AccountMail::Reset).await;
+    Ok(())
+}
+
+/// Create an account for somebody (or find the one they have) and return a link
+/// where they choose a password. For the person who runs the server, who hands the
+/// link over personally; that replaces the check of the email address.
+pub async fn invite(services: &Services, email: &str) -> Result<String, AppError> {
+    let email = normalize_email(email);
+    validate_email(&email).map_err(|issue| AppError::validation_one("email", issue.message))?;
+    // Nobody knows this password, so only the link opens the account.
+    let password_hash = services
+        .hasher
+        .hash(generate_token().0)
+        .await
+        .map_err(|error| AppError::internal("password hash", error))?;
+    let mut tx = services.pool.begin().await?;
+    let user_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO users (email, password_hash) VALUES ($1, $2) \
+         ON CONFLICT (email) DO UPDATE SET updated_at = now() RETURNING id",
+    )
+    .bind(&email)
+    .bind(&password_hash)
+    .fetch_one(&mut *tx)
+    .await?;
+    let token = mail::issue_token(
+        &mut tx,
+        user_id,
         "password_reset",
+        Duration::days(INVITE_TOKEN_TTL_DAYS),
+    )
+    .await?;
+    tx.commit().await?;
+    audit::record(
+        &services.pool,
+        Some(user_id),
+        "auth.invited",
+        Some("user"),
+        Some(user_id),
+        Some("operator"),
+        "success",
     )
     .await;
-    Ok(())
+    Ok(services.link(&format!("/reset-password?token={token}")))
 }
 
 /// Password policy for forms whose input is named `new_password`.
@@ -641,7 +654,10 @@ pub async fn reset_password(
         return Err(AppError::invalid_token());
     };
     let updated = sqlx::query(
-        "UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1 AND deleted_at IS NULL",
+        // The link reached the owner of the address, or the operator handed it over.
+        "UPDATE users SET password_hash = $2, email_verified_at = COALESCE(email_verified_at, now()), \
+             updated_at = now() \
+         WHERE id = $1 AND deleted_at IS NULL",
     )
     .bind(user_id)
     .bind(&new_hash)

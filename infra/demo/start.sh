@@ -24,7 +24,8 @@ backend() {
     SESSION_IDLE_MINUTES=240 MAX_LOGIN_ATTEMPTS_PER_EMAIL=100000 "$@" # everybody shares one account
 }
 
-[[ ${1-} == bake ]] || sql -f roll.sql
+# Only the seed signs up.
+[[ ${1-} == bake ]] && export ALLOW_REGISTRATION=true || sql -f roll.sql
 backend RUN_MIGRATIONS=true gosu keepsafe keepsafe-api &
 until (exec 3<>/dev/tcp/127.0.0.1/8081) 2>/dev/null; do sleep 0.5; done # migrated and listening
 backend RUN_MIGRATIONS=false gosu keepsafe keepsafe-worker &

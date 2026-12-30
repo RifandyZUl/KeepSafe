@@ -128,6 +128,8 @@ async fn run() -> Result<(), String> {
                             files_marked_missing = report.files_marked_missing,
                             scans_marked_failed = report.scans_marked_failed,
                             deletions_requeued = report.deletions_requeued,
+                            files_recovered = report.files_recovered,
+                            unknown_files = report.unknown_files,
                             orphans_deleted = report.orphans_deleted,
                             "reconcile"
                         );
@@ -136,6 +138,11 @@ async fn run() -> Result<(), String> {
                 Err(error) => {
                     tracing::error!(code = %error.code, "reconcile failed");
                 }
+            }
+            match worker::raise_alert(&services).await {
+                Ok(true) => tracing::warn!("alert mail queued"),
+                Ok(false) => {}
+                Err(error) => tracing::error!(code = %error.code, "alert check failed"),
             }
         }
     }

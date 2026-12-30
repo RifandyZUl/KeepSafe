@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
-import { expectAccessible, trackErrors, verificationLink } from './helpers';
+import { expectAccessible, totp, trackErrors, verificationLink } from './helpers';
 
 const PASSWORD = randomUUID();
 const PDF = Buffer.from(
@@ -148,6 +148,32 @@ test('daftar, garansi, unggah, ekspor, lalu hapus akun', async ({ page }, info) 
       await page.goto(path);
       await expectAccessible(page);
     }
+  });
+
+  await test.step('verifikasi dua langkah', async () => {
+    await page.goto('/app/settings/security');
+    await page.fill('#two-factor-password', PASSWORD);
+    await page.getByRole('button', { name: 'Siapkan verifikasi dua langkah' }).click();
+    await expect(page.getByRole('img', { name: /^Kode QR/ })).toBeVisible();
+    await expectAccessible(page);
+    const uri = await page.getByRole('link', { name: 'tautan ini' }).getAttribute('href');
+    const secret = new URL(uri!).searchParams.get('secret')!;
+    await page.fill('#two-factor-code', totp(secret));
+    await page.getByRole('button', { name: 'Aktifkan', exact: true }).click();
+    await expect(page.getByText('Verifikasi dua langkah aktif.')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Akun', exact: true }).click();
+    await page.getByRole('button', { name: 'Keluar dari akun' }).click();
+    await expect(page).toHaveURL(/\/login$/);
+    await page.fill('#email', email);
+    await page.fill('#password', PASSWORD);
+    await page.getByRole('button', { name: /^Masuk/ }).click();
+    await expect(page.locator('#code')).toBeFocused();
+    await expectAccessible(page);
+    // A code works once, so sign in with the next one.
+    await page.fill('#code', totp(secret, 1));
+    await page.getByRole('button', { name: /^Masuk/ }).click();
+    await expect(page).toHaveURL(/\/app$/);
   });
 
   await test.step('ekspor data', async () => {

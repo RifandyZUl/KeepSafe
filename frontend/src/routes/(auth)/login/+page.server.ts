@@ -17,6 +17,7 @@ export const actions: Actions = {
     const form = await event.request.formData();
     const email = String(form.get('email') ?? '').trim();
     const password = String(form.get('password') ?? '');
+    const code = String(form.get('code') ?? '').trim();
     const next = safeNext(String(form.get('next') ?? ''));
     const values = { email, next };
 
@@ -31,7 +32,7 @@ export const actions: Actions = {
 
     const result = await apiRequest<UserView>(event, '/auth/login', {
       method: 'POST',
-      body: { email, password }
+      body: { email, password, ...(code && { code }) }
     });
     if (!result.ok) {
       return fail(result.status, {

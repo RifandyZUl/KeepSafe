@@ -268,12 +268,15 @@ jobs:
       - name: Validasi compose.prod.yaml (nilai dummy)
         env:
           PUBLIC_HOST: keepsafe.example
-          DATABASE_URL: postgres://user:pass@db.example:5432/keepsafe
+          POSTGRES_PASSWORD: dummy
+          S3_ENDPOINT: https://s3.example
+          BACKUP_S3_BUCKET: keepsafe-backup
+          BACKUP_S3_ACCESS_KEY_ID: dummy
+          BACKUP_S3_SECRET_ACCESS_KEY: dummy
           S3_BUCKET: keepsafe-private
           S3_REGION: ap-southeast-3
           S3_ACCESS_KEY_ID: dummy
           S3_SECRET_ACCESS_KEY: dummy
-          CLAMAV_ADDR: clamav:3310
           RESEND_API_KEY: re_dummy
           MAIL_FROM: KeepSafe <no-reply@example.com>
         run: docker compose -f infra/deploy/compose.prod.yaml config --quiet

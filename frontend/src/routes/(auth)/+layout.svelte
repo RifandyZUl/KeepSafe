@@ -30,7 +30,7 @@
       <span aria-hidden="true"> · </span>
       <a class="link" href="/legal/terms">Ketentuan Penggunaan</a>
       <span aria-hidden="true"> · </span>
-      Pratinjau beta
+      Arsip pribadi, akses lewat undangan
     </p>
   </footer>
 </div>

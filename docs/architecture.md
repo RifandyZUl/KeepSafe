@@ -46,7 +46,7 @@ di [adr/](adr/).
                audit, rate limit*)   exports/; lokal atau S3)       struktur + EICAR)
                     ▲
                     │ FOR UPDATE SKIP LOCKED
-   keepsafe-worker ─┴─ outbox (scan, hapus berkas, ekspor, hapus akun)
+   keepsafe-worker ─┴─ outbox (scan, hapus berkas, ekspor, hapus akun, email)
      ├─ deliver_due_reminders
      ├─ run_reconcile / run_logical_maintenance (berkala)
      └─ run_retention (saat start + tiap 6 jam)
@@ -127,8 +127,8 @@ Dijalankan untuk setiap permintaan di bawah `/api/v1`:
   `422 validation_error` (atau `400 bad_request` untuk JSON rusak) dengan
   selubung galat yang sama.
 - `ClientIp` menghormati `TRUST_PROXY_HOPS`: hanya bila jumlah hop > 0 alamat
-  diambil dari `X-Forwarded-For` dari kanan sebanyak hop, selain itu memakai
-  alamat peer TCP. Alamat IPv6 dihitung per blok /64. Server web meneruskan header itu apa adanya, sehingga formulir
+  diambil dari `X-Forwarded-For` dari kanan sebanyak hop. Selain itu, atau bila
+  isinya lebih sedikit dari jumlah hop, dipakai alamat peer TCP. Alamat IPv6 dihitung per blok /64. Server web meneruskan header itu apa adanya, sehingga formulir
   yang diproses SvelteKit tetap dibatasi per pengunjung.
 
 ### 4.6 Penanganan galat
@@ -166,7 +166,7 @@ Rincian: [adr/0003-auth-sessions.md](adr/0003-auth-sessions.md).
 
 ## 6. Model data dan invariant
 
-Skema ada di `backend/migrations/0001_init.sql` (satu migrasi, forward-only).
+Skema ada di `backend/migrations/` (dua migrasi, forward-only).
 
 - **Tipe bisnis**: semua tanggal kalender (`purchased_on`, `start_date`,
   `end_date`, `scheduled_for`) adalah `DATE`. Tidak ada konversi zona waktu
@@ -259,16 +259,18 @@ statusnya. Worker (`backend/apps/worker`, logika di `application::worker`):
    pengguna/waransi belum dihapus menjadi `delivered`, dengan `FOR UPDATE OF r
    SKIP LOCKED` — aman untuk banyak worker dan tepat satu kali secara efektif.
 5. **Rekonsiliasi berkala** (`run_reconcile`, interval `WORKER_RECONCILE_EVERY`
-   detik, default 15):
+   putaran worker, default 15, atau sekitar 30 detik):
    - kedaluwarsakan ekspor `ready` yang melewati TTL dan hapus objeknya;
    - tuntaskan `deletion_requests` yang semua berkas & ekspor fisiknya sudah
      terhapus;
-   - tandai `available` tanpa objek `clean/` sebagai `failed`/`object_missing`;
+   - tandai `available` tanpa objek `clean/` sebagai `failed`/`object_missing`, dan pulihkan
+     bila objeknya ditemukan lagi;
    - tandai `scanning` macet (> 15 menit) tanpa job aktif sebagai
      `failed`/`scan_unavailable`;
    - daftar ulang `deleting` macet (> 5 menit) tanpa job aktif;
-   - hapus objek yatim (tidak dirujuk baris mana pun) yang lebih tua dari 60
-     menit di `clean/`, `quarantine/`, `exports/`.
+   - hapus objek `exports/` yatim (tidak dirujuk baris mana pun) yang lebih tua
+     dari 60 menit. Berkas pengguna yatim hanya dihitung (`unknown_files`), karena
+     setelah basis data lama dipulihkan semua berkas baru tampak yatim.
    Bila daftar storage gagal, rekonsiliasi objek dilewati dengan peringatan dan
    bagian logis tetap berjalan.
 
@@ -281,7 +283,7 @@ membangun ZIP di berkas sementara lalu menaruhnya di `exports/{export_id}.zip`, 
 menandai `ready` dengan `expires_at = now() + EXPORT_TTL_HOURS`. ZIP berisi:
 
 - `metadata.json` — akun, barang, dokumen, garansi, pengingat;
-- `items.csv`, `documents.csv`, `warranties.csv`, `reminders.csv`;
+- `items.csv`, `documents.csv`, `warranties.csv`;
 - `files/{document_id}-{nama-aman}` hanya untuk berkas berstatus `available`.
 
 Unduhan memeriksa pemilik, status (`409 export_not_ready`), dan kedaluwarsa

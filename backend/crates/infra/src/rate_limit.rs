@@ -57,6 +57,7 @@ impl RateLimitRules {
         rules.insert("forgot:ip", rule(10, 60 * 60));
         rules.insert("forgot:email", rule(5, 60 * 60));
         rules.insert("reauth:user", rule(5, 15 * 60));
+        rules.insert("two_factor:user", rule(10, 15 * 60));
         rules.insert("export:user", rule(3, 60 * 60));
         rules.insert("delete:user", rule(5, 60 * 60));
         rules.insert("change_password:user", rule(5, 15 * 60));

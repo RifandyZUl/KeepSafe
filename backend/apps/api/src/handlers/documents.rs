@@ -1,5 +1,7 @@
 //! Document metadata, upload, scan status, and controlled download endpoints.
 
+use std::time::Duration;
+
 use axum::Json;
 use axum::body::{Body, to_bytes};
 use axum::extract::{Path, State};
@@ -14,6 +16,7 @@ use keepsafe_application::{AppError, documents};
 use keepsafe_domain::file::MAX_FILE_BYTES;
 use percent_encoding::percent_decode_str;
 use serde::Deserialize;
+use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use crate::error::{ApiError, ApiResult};
@@ -114,6 +117,12 @@ pub async fn delete(
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
+/// Each upload holds up to 15 MiB and a database connection.
+/// shortcut: one queue for all users, give each user their own when uploads often wait.
+static UPLOAD_SLOTS: Semaphore = Semaphore::const_new(8);
+/// Long enough for 15 MiB on a slow phone, short enough to free a stuck slot.
+const UPLOAD_READ_TIMEOUT: Duration = Duration::from_secs(300);
+
 /// `PUT /documents/{id}/content` — raw request body (not multipart).
 ///
 /// The filename is sent URL-encoded in `X-File-Name`. The body is read with a
@@ -146,8 +155,20 @@ pub async fn upload_content(
         .filter(|value| !value.is_empty() && value.len() <= 2048)
         .map(|value| percent_decode_str(value).decode_utf8_lossy().into_owned());
 
+    documents::authorize_upload(&state.services, &auth, id).await?;
+    let _slot = UPLOAD_SLOTS
+        .acquire()
+        .await
+        .map_err(|error| ApiError(AppError::internal("upload slots", error)))?;
     let limit = max_bytes.saturating_add(1) as usize;
-    let bytes: Bytes = to_bytes(body, limit).await.map_err(|_| {
+    let read = tokio::time::timeout(UPLOAD_READ_TIMEOUT, to_bytes(body, limit))
+        .await
+        .map_err(|_| {
+            ApiError(AppError::bad_request(
+                "Unggahan terlalu lama. Periksa koneksi Anda lalu coba lagi.",
+            ))
+        })?;
+    let bytes: Bytes = read.map_err(|_| {
         ApiError(AppError::payload_too_large(format!(
             "Ukuran berkas melebihi batas {} MiB.",
             max_bytes / 1024 / 1024
