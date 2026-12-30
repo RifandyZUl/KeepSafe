@@ -6,7 +6,7 @@
 
 services:
   s3:
-    image: versity/versitygw:v1.11.0
+    image: versity/versitygw:v1.12.0
     command: ["posix", "/data"]
     environment:
       ROOT_ACCESS_KEY: ${S3_ACCESS_KEY_ID}
